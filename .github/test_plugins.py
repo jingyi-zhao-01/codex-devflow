@@ -85,6 +85,9 @@ class PluginTests(unittest.TestCase):
                   mergeStateStatus="CLEAN", reviewDecision="APPROVED", labels=page, reviewThreads=page,
                   commits=dict(nodes=[dict(commit=commit)]))
         self.assertIsNone(CHECK(pr, "main", "a"))
+        single = {"production": "main"}
+        self.assertIsNone(CHECK(dict(pr, headRefName="topic"), "main", "a", single))
+        self.assertIn("--base main", CHECK(dict(pr, baseRefName="dev"), "dev", "a", single))
         old = dict(isResolved=False, isOutdated=True)
         threads = dict(page, nodes=[old])
         self.assertIn("review-fix", CHECK(dict(pr, reviewThreads=threads), "main", "a"))

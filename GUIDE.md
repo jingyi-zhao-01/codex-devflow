@@ -53,6 +53,7 @@ PR Pilot 的本地修复需要 Git，缺少事件接口时后台定期检查。�
 
 ### Linux x86_64 安装包
 
+默认下载 Stable。如需 Nightly，从 [Releases](https://github.com/jingyi-zhao-01/codex-devflow/releases) 选择预发布，在 `gh release download` 后添加完整标签。
 在一个空目录中执行。安装包包含两个静态链接的 Rust 程序，校验清单同时覆盖安装包和基准报告。以下默认安装两者，可替换最后一行。
 
 ```sh
@@ -119,19 +120,29 @@ max_concurrent_threads_per_session = 6
 
 ### PR 目标分支
 
+本仓库只有一个长期分支。工作分支直接以 `--base main` 创建 PR。
+
+```toml
+[branches]
+production = "main"
+```
+
+其他项目可以配置独立的开发分支。
+
 ```toml
 [branches]
 development = "dev"
 production = "main"
 ```
 
-这两个名称必须不同，按字面匹配。其他项目可省略整个节，保留原流程。
+双分支模式下，两个名称必须不同，按字面匹配。其他项目可省略整个节，保留原流程。
 `watch.branches` 只选择监听范围。用 `./install pr-pilot --doctor` 查看当前策略。
 
-- 开发 PR 显式指定 `--base dev`。远端缺少目标时停止，禁止回退到默认分支。
-- 发布需单独授权，使用同仓库的 `--head dev --base main`。合并仍需明确授权。
+- 配置了 `development` 时，开发 PR 显式指定 `--base dev`。远端缺少目标时停止，禁止回退到默认分支。
+- 双分支模式下，发布需单独授权，使用同仓库的 `--head dev --base main`。合并仍需明确授权。
 - 本地钩子在限流前检查直接调用的 `gh pr create`、`new`、`edit` 和支持的连接器。
-  修改已有 PR 的目标时只允许改投开发分支。合并预检再从 GitHub 核实来源和目标。
+  修改已有 PR 的目标时，单分支模式只允许 `production`，双分支模式只允许 `development`。
+  合并预检会从 GitHub 核实来源和目标。
   取消自动合并不占用合并额度。
 - 本地钩子不覆盖任意脚本、原始 API 和网页。DevFlow 在 GitHub 上要求
   `main` 通过 `route-to-main` 和 `ci`。修改分支名时同步工作流和保护规则。
@@ -151,7 +162,7 @@ DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制
 | `pull_requests.min_interval_seconds` | 300 | 两次新建至少间隔 5 分钟，0 关闭间隔限制 |
 | `watch.mode` | `"eager"` | PR 事件触发，改成 `"interval"` 后按固定间隔检查 |
 | `watch.interval_seconds` | 300 | 仅用于 PR 的 `interval` 模式 |
-| `watch.branches` | `["dev", "main"]` | 独立 GitHub Actions 分支，省略或设为 `[]` 时关闭 |
+| `watch.branches` | `["main"]` | 独立 GitHub Actions 分支，省略或设为 `[]` 时关闭 |
 | `watch.pr_base_branches` | 未设置 | 按 PR 目标分支筛选通知 |
 | `watch.pr_head_branches` | 未设置 | 按 PR 来源分支筛选通知 |
 | `watch.poll_interval_seconds` | 60 | 分支轮询、容量复查和 PR 事件不可用时的复查间隔 |
@@ -372,12 +383,23 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 获准推送后只推工作分支，核对远端分支、PR 的目标分支、提交 SHA 和
 [Issue 关联](#pr-与-issue-的关联和关闭)，再交给 PR Pilot 监听。
 仅本地提交时明确说明尚未推送。DevFlow 的 [main 保护规则](.github/main.ruleset.json)
-只允许从同仓库的 `dev` 通过发布 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
+只允许通过 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
 
-PR 以及 `dev` 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
+PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 发布前的 `Verify CI failure wake-up in the release bundle` 步骤用打包后的插件、模拟 GitHub 事件和本地假队列，
 验证原会话唤醒、重复失败去重、队列拒收后重试、恢复和开关。检查失败会阻止发布，不会向真实会话发消息。
-`main` 通过检查后，
+
+### Nightly 和 Stable
+
+- **Nightly**　工作流在每天 08:00 UTC 检查 `main`，也可在 Actions 手动运行
+  `CI and release`，选择 `main` 并留空 `promote`。同一提交只发布一次。
+  预发布标签为 `vX.Y.Z-nightly.YYYYMMDD.g提交短码`，不改变 Latest。
+- **Stable**　手动运行同一工作流，在 `promote` 填写完整 Nightly 标签。
+  [发布脚本](.github/release.py) 核对原提交属于 `main`、版本符合规则、文件校验值一致，
+  使用原提交和原文件发布 `vX.Y.Z` 并更新 Latest。不会重新编译。
+- **发布工具**　GitHub Actions 管理日程，[release-action](https://github.com/ncipollo/release-action)
+  生成发布说明并上传文件。修改插件的监听周期不会改变发布时间。
+
 [版本脚本](.github/version.py) 按上个稳定标签以来最高级别的提交决定是否发布。
 
 | 提交示例 | 版本变化 |
@@ -387,7 +409,7 @@ PR 以及 `dev` 和 `main` 推送都会运行[工作流](.github/workflows/ci.ym
 | `fix(hook): handle timeout`、`perf: reduce startup`、`revert: undo change` | 补丁版本 |
 
 其他提交只跑检查。使用 squash 合并时请把类型写进合并提交标题。
-两个插件独立安装、共用版本号。CI 在打包时同步两份插件清单和 Cargo 版本，给已合并的提交打 `vX.Y.Z` 标签，只推送标签，再发布安装包、基准报告与校验文件。
+两个插件独立安装、共用版本号。打包时同步两份插件清单和 Cargo 版本。Nightly 包内使用候选稳定版本号，选包时以完整标签区分构建。
 无需手工改版本。发布中断后可在 [Actions][actions] 中重跑失败的任务。
 
 References

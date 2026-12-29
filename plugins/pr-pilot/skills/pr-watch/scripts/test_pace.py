@@ -59,6 +59,17 @@ class PaceTests(unittest.TestCase):
         (child / ".git").mkdir()
         self.assertEqual(PACE["settings"](child)["watch"]["timeout_hours"], 24)
 
+    def test_single_branch_routes(self):
+        self.file.write_text("[branches]\nproduction='trunk'")
+        self.assertIsNone(self.pre("gh pr create -B trunk -H topic"))
+        self.assertIsNone(self.pre("gh pr edit 1 --base trunk"))
+        self.assertIsNone(self.pre(base_branch="trunk", head_branch="topic"))
+        self.assertIsNone(self.pre(tool=MCP.replace("create", "update"), base="trunk"))
+        for cmd in ["gh pr create", "gh pr create --base main", "gh pr edit 1 -Bdev"]:
+            self.assertIn("--base trunk", self.pre(cmd))
+        self.assertIn("--base trunk", self.pre(base="dev"))
+        self.assertIn("--base trunk", self.pre())
+
     def test_branch_routes(self):
         self.file.write_text("[branches]\ndevelopment='dev'\nproduction='main'")
         update = MCP.replace("create", "update")

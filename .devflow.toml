@@ -2,7 +2,6 @@
 slots = 3
 
 [branches]
-development = "dev"
 production = "main"
 
 [pull_requests]
@@ -13,7 +12,7 @@ min_interval_seconds = 300
 [watch]
 mode = "eager"
 interval_seconds = 300
-branches = ["dev", "main"]
+branches = ["main"]
 poll_interval_seconds = 60
 timeout_hours = 24
 

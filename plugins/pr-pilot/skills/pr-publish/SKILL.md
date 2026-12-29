@@ -9,10 +9,11 @@ Confirm the intended repository, base and push destination, including any
 fork. Inspect the working tree, the commits and the full diff against the
 remote base. Leave unrelated work and credentials out. Run project checks.
 
-For development use a topic branch and the configured development base.
+Use a topic branch. With [branches], target development when configured,
+otherwise production. Without [branches], follow the project's policy.
 Verify the remote base exists and name it explicitly. Never fall back.
-For an authorized release, open the PR from the existing development
-branch into production without pushing either branch.
+In two-branch projects only an authorized release goes from the existing
+development branch to production. Never push either branch directly.
 
 Never push to the base, force push, or publish without
 authorization. For local-only work report the branch, SHA and unpushed

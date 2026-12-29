@@ -1,4 +1,4 @@
-<!-- Target dev for development. Only a release from this repository's dev targets main. -->
+<!-- Target main from a topic branch. Use a Conventional Commit title for SemVer. -->
 <!-- Summarize the change and how you tested it. -->
 
 <!-- If this PR fully resolves an issue on the default branch, put Closes

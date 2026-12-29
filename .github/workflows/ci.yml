@@ -4,8 +4,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
-    branches: [dev, main]
+    branches: [main]
+  schedule:
+    - cron: "0 8 * * *"
   workflow_dispatch:
+    inputs:
+      promote:
+        description: "Existing Nightly tag to promote to Stable. Leave empty to build a Nightly."
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -17,16 +24,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - name: Verify PR branches
-        env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-        run: |
-          if [[ "$GITHUB_BASE_REF" == dev ]]; then exit 0; fi
-          if [[ "$GITHUB_BASE_REF" == main && "$GITHUB_HEAD_REF" == dev && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then exit 0; fi
-          echo "Use dev for development and a same-repository dev to main PR for releases."
-          exit 1
+      - name: Verify PR base
+        run: test "$GITHUB_BASE_REF" = main
 
   ci:
+    if: github.event_name != 'workflow_dispatch' || inputs.promote == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -82,6 +84,7 @@ jobs:
           export PR_TEST_BIN="$PWD/codex-rolling-slots/native/pr-hook-linux-x86_64"
           cd codex-rolling-slots/plugins/pr-pilot/skills/pr-watch/scripts
           python3 -m unittest -v \
+            test_pace.PaceTests.test_single_branch_routes \
             test_pace.PaceTests.test_branch_routes \
             test_pace.PaceTests.test_merge_batch_requires_pin_and_opt_in \
             test_branches.BranchTests.test_issue_resolution_wake \
@@ -92,7 +95,7 @@ jobs:
             test_async_pr.AsyncPRTests.test_review_thread_wakes \
             test_async_pr.AsyncPRTests.test_pr_checks_off_preserves_review_wakes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.plan.outputs.version != ''
+        if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && steps.plan.outputs.version != ''
         with:
           name: bundle
           path: |
@@ -101,7 +104,11 @@ jobs:
 
   release:
     needs: ci
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.ci.outputs.version != ''
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      ((inputs.promote != '' && needs.ci.result == 'skipped') ||
+       (needs.ci.result == 'success' && needs.ci.outputs.version != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency: rolling-slots-release
@@ -111,31 +118,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.promote == ''
         with:
           merge-multiple: true
-      - name: Publish SemVer tag and GitHub Release
+      - name: Verify the Nightly build or selected promotion
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          PROMOTE: ${{ inputs.promote }}
           VERSION: ${{ needs.ci.outputs.version }}
-        run: |
-          sha256sum --check SHA256SUMS
-          tag="v$VERSION"
-          git fetch origin main --tags
-          assets=("codex-rolling-slots-$VERSION-linux-x86_64.tar.gz" benchmark.json SHA256SUMS)
-          test "$(git rev-parse origin/main)" = "$GITHUB_SHA" || exit 0
-          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-            test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
-            if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
-              if [[ "$draft" == true ]]; then
-                gh release upload "$tag" "${assets[@]}" --clobber
-                gh release edit "$tag" --draft=false
-              fi
-              exit 0
-            fi
-          else
-            test "$(python3 .github/version.py)" = "$VERSION"
-            git tag "$tag" "$GITHUB_SHA"
-            git push origin "refs/tags/$tag"
-          fi
-          gh release create "$tag" --verify-tag --generate-notes "${assets[@]}"
+        run: python3 .github/release.py
+      - uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+        if: steps.plan.outputs.tag != ''
+        with:
+          tag: ${{ steps.plan.outputs.tag }}
+          commit: ${{ steps.plan.outputs.sha }}
+          prerelease: ${{ inputs.promote == '' }}
+          makeLatest: ${{ inputs.promote != '' }}
+          generateReleaseNotes: true
+          immutableCreate: true
+          artifactErrorsFailBuild: true
+          artifacts: ${{ steps.plan.outputs.assets }}

@@ -281,7 +281,7 @@ def throttle(event, tool, args):
         raise ValueError("Use a separate tool call per PR write")
     for action, _, options in writes:
         if action != "merge":
-            # Editing a base gives no proof of the existing head. Retarget to dev only.
+            # Editing the base gives no proof of the head for a two-branch release.
             pace["check_route"](policy["branches"], options.get("--base"), options.get("--head"),
                                 action == "create" and not args.get("head_repo"))
     enabled = {"create": any(policy["pull_requests"].values()), "merge": policy["merge"]["enabled"]}

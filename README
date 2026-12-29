@@ -37,8 +37,10 @@ Review its hooks before the final check.
 
 To install the scheduler alone, substitute rolling-slots for pr-pilot.
 
-* Releases and downloads
+* Stable downloads
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
+* Nightly builds for testing
+  https://github.com/jingyi-zhao-01/codex-devflow/releases
 
 Essential Documentation
 -----------------------
@@ -93,7 +95,6 @@ of another repository to use the same limits.
     slots = 3
 
     [branches]
-    development = "dev"
     production = "main"
 
     [pull_requests]
@@ -104,7 +105,7 @@ of another repository to use the same limits.
     [watch]
     mode = "eager"
     interval_seconds = 300
-    branches = ["dev", "main"]
+    branches = ["main"]
     poll_interval_seconds = 60
     timeout_hours = 24
 
@@ -145,25 +146,29 @@ actions and other machines are outside these limits.
 Choosing a PR Base
 ------------------
 
-The optional [branches] section requires two distinct literal names.
-It controls PR destinations. The branches list in [watch] only selects
-Actions runs. Omit [branches] to keep the project's existing routing.
+This repository uses one long-lived branch. With production alone,
+target that branch explicitly from a topic branch.
+
+    gh pr create --base main --head fix/example --fill
+
+For a project with a separate integration branch, set both names.
+
+    [branches]
+    development = "dev"
+    production = "main"
 
     gh pr create --base dev --head fix/example --fill
     gh pr create --base main --head dev --fill
 
-Use the second command only for an authorized release from this
-repository. Always name the base. If dev is missing, stop. Never retry
-against the default branch. For issue fixes, use Refs on the dev PR and
-carry authorized closing links into the final release PR.
+Only use the second command for an authorized same-repository release.
+Branch names are literal and must differ. If the target is missing,
+stop. Omit [branches] to leave routing to the project. The branches
+list in [watch] selects Actions runs independently of PR routing.
 
 PR Pilot checks direct gh pr create, new and edit commands and supported
-GitHub connector calls locally before reserving capacity. A base edit can
-target development only. The merge preflight verifies the live head and
-repository. Shell wrappers, raw API calls and other clients can bypass
-local hooks. DevFlow's main ruleset requires ci and route-to-main from
-GitHub Actions. Keep the workflow and ruleset aligned with [branches]
-when changing this repository's release route.
+GitHub connector calls locally before reserving capacity. Base edits
+target the normal topic PR destination. The merge preflight checks the
+live PR again. Configure server-side rules separately for other clients.
 
 Choosing When to Follow Up
 --------------------------
@@ -362,14 +367,29 @@ Developing DevFlow
 
 Use $pr-pilot:pr-publish to deliver tested changes to a topic branch.
 Verify the remote commit and PR head before reporting publication.
-Main accepts release PRs from dev by squash or rebase. The repository
-rules are recorded in .github/main.ruleset.json. CI tags the merged
-commit and stages release versions in the bundle without pushing main.
+Open a PR against main. The main ruleset in .github/main.ruleset.json
+requires route-to-main, ci and a linear history. Squash or rebase only.
+Use a Conventional Commit title so the release job can calculate SemVer.
 
 The scheduler lives in native/src/schedule.rs. The Python fallback
 shares its queue and file locks. The PR listener lives in
 plugins/pr-pilot/skills/pr-watch/scripts/pr-watch. See GUIDE.md for
 the test commands.
+
+Nightly and Stable
+------------------
+
+Pull requests and pushes to main run CI. The schedule in
+.github/workflows/ci.yml checks main daily at 08:00 UTC. A releasable
+commit gets one Nightly prerelease, tagged vX.Y.Z-nightly.YYYYMMDD.gSHA.
+The bundle carries X.Y.Z so it can be promoted without rebuilding.
+
+In Actions, run CI and release on main. Leave promote empty for a
+Nightly or enter the full Nightly tag to publish Stable. Promotion
+checks the commit, version and checksums, then publishes the same
+archive and benchmark as vX.Y.Z. Only Stable updates Latest.
+Both channels use https://github.com/ncipollo/release-action for
+release notes and file uploads.
 
 Before publishing, CI runs the packaged PR hook with simulated GitHub
 events and a local queue stub. It checks the target thread, duplicate

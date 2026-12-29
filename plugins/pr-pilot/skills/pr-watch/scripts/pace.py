@@ -65,15 +65,15 @@ def settings(cwd=None):
             values[key] = value
     route = config.get("branches", {})
     if "branches" in config:
-        if not isinstance(route, dict) or route.keys() != {"development", "production"}:
-            raise ValueError("Set both development and production in [branches] in .devflow.toml")
+        if not isinstance(route, dict) or route.keys() not in ({"production"}, {"development", "production"}):
+            raise ValueError("Set production and optionally development in [branches] in .devflow.toml")
         for branch in route.values():
             if (not isinstance(branch, str) or not re.fullmatch(r"[\w][\w./-]*", branch)
                     or branch == "HEAD" or branch.startswith("refs/") or branch.endswith((".", "/"))
                     or any(p.startswith(".") or p.endswith(".lock") or not p for p in branch.split("/"))
                     or ".." in branch):
                 raise ValueError("Expected literal branch names in [branches] in .devflow.toml")
-        if route["development"] == route["production"]:
+        if route.get("development") == route["production"]:
             raise ValueError("Use distinct branches in .devflow.toml")
     defaults["branches"] = route
     return defaults
@@ -82,9 +82,11 @@ def settings(cwd=None):
 def check_route(route, base, head, same_repo):
     if not route:
         return
-    dev, prod = route["development"], route["production"]
-    if base == dev:
+    dev, prod = route.get("development"), route["production"]
+    if base == (dev or prod):
         return
+    if not dev:
+        raise ValueError(f"Use --base {prod}.")
     if base == prod and head == dev and same_repo:
         return
     raise ValueError(f"Use --base {dev}. Only a same-repository release with --head {dev} --base {prod} is allowed.")
