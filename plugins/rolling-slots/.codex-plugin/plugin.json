@@ -1,6 +1,6 @@
 {
   "name": "rolling-slots",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Refill a configurable pool of Codex workers and wake the parent on GitHub PR, CI and review changes.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",

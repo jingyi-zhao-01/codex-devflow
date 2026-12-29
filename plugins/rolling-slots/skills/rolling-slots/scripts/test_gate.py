@@ -22,7 +22,7 @@ class HookTest(unittest.TestCase):
         payload = dict(session_id="test", hook_event_name=kind, tool_use_id="call") | data
         script = "tool-hook" if kind in ("PreToolUse", "PostToolUse") else "gate"
         root = Path(__file__).resolve().parents[3]
-        result = subprocess.run([Path(__file__).with_name(script)], input=json.dumps(payload),
+        result = subprocess.run([os.environ.get("ROLLING_TEST_BIN", Path(__file__).with_name(script))], input=json.dumps(payload),
             env=dict(os.environ, PLUGIN_ROOT=str(root), CODEX_HOME=str(self.home), PLUGIN_DATA=str(self.home)), text=True, capture_output=True, check=True)
         return json.loads(result.stdout or "{}")
 

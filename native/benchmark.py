@@ -1,0 +1,68 @@
+"""Compare the two shipped hook paths. All sessions use disposable local data."""
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+plugin = root / "plugins/rolling-slots"
+scripts = plugin / "skills/rolling-slots/scripts"
+binary = Path(os.environ.get("ROLLING_TEST_BIN", root / "native/target/release/rolling-hook")).resolve()
+count = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+hooks = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
+native = [str(binary)]
+tool = ["sh", str(scripts / "tool-hook")]
+gate = ["python3", "-IS", str(scripts / "gate")]
+
+
+def run(cmd, payload):
+    return subprocess.run(cmd, input=payload, check=True, capture_output=True).stdout
+
+
+def compare(label, original, events, setup=lambda: None):
+    data = [json.dumps(dict(session_id="bench", **event)).encode() for event in events]
+    configured = [["sh", "-c", hooks[e["hook_event_name"]][0]["hooks"][0]["command"]] for e in events]
+    old = [["sh", "-c", 'exec "$@"', "bench", *cmd] for cmd in original]
+    for mode, cmds in (("old", old), ("rust", configured), ("direct", [native] * len(data))):
+        samples = []
+        for _ in range(count + 1):
+            setup()
+            start = time.perf_counter_ns()
+            outputs = [run(c, p) for c, p in zip(cmds, data)]
+            samples.append((time.perf_counter_ns() - start) / 1e6)
+            if label.startswith("shell"):
+                assert not any(outputs)
+            if label.startswith("refill"):
+                assert b"job 3," in outputs[0] and json.loads(path.read_text())["jobs"]["3"]["worker"] == "a"
+            if label.startswith("claim"):
+                assert b"updatedInput" in outputs[0]
+        samples = sorted(samples[1:])
+        print(f"{label:18} {mode:6} median {statistics.median(samples):7.3f} ms  p95 {samples[int(count * .95)]:7.3f} ms", flush=True)
+
+
+with tempfile.TemporaryDirectory() as temp:
+    installed = Path(temp) / "plugin"
+    installed.mkdir()
+    (installed / "rolling-hook").symlink_to(binary)
+    (installed / "skills").symlink_to(plugin / "skills", target_is_directory=True)
+    os.environ.update(HOME=temp, CODEX_HOME=temp, PLUGIN_DATA=temp, PLUGIN_ROOT=str(installed))
+    Path(temp, "config.toml").write_text("[agents]\nmax_concurrent_threads_per_session=3\n")
+    path = Path(temp, "rolling-slots/bench.json")
+    path.parent.mkdir()
+    shell = dict(tool_name="Bash", tool_input=dict(command="git status"))
+    compare("shell pre + post", [tool, tool], [dict(shell, hook_event_name=k) for k in ("PreToolUse", "PostToolUse")])
+    for n in (20, 1000):
+        jobs = {str(i): dict(id=str(i), stage="task", prompt="check " + str(i)) for i in range(n)}
+        for i, worker in enumerate("abc"):
+            jobs[str(i)].update(worker=worker, author=worker)
+        state = dict(workers={w: dict(agent=w) for w in "abc"}, jobs=jobs)
+        before = json.dumps(state)
+        compare(f"refill {n}", [gate], [dict(hook_event_name="SubagentStop", agent_id="a")], lambda: path.write_text(before))
+        jobs["0"] = dict(id="0", stage="done", author="a")
+        idle = json.dumps(state)
+        compare(f"claim {n}", [tool], [dict(hook_event_name="PreToolUse", tool_name="followup_task",
+                tool_use_id="next", tool_input=dict(target="a", message="[]"))], lambda: path.write_text(idle))

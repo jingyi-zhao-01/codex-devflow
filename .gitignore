@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+/native/target/
+/plugins/rolling-slots/rolling-hook

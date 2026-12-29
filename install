@@ -2,14 +2,37 @@
 """Install through Codex, then inspect discovery and hook trust without changing it."""
 import json
 import os
+import platform
 from pathlib import Path
 import runpy
 import shutil
 import subprocess as sp
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent
 PLUGIN = "rolling-slots@codex-rolling-slots"
+PLUGIN_DIR = ROOT / "plugins/rolling-slots"
+VERSION = json.loads((PLUGIN_DIR / ".codex-plugin/plugin.json").read_text())["version"]
+
+
+def prepare_native():
+    binary = PLUGIN_DIR / "rolling-hook"
+    source = ROOT / "native" / f"rolling-hook-{platform.system().lower()}-{platform.machine()}"
+    if not source.exists() and shutil.which("cargo"):
+        target = ROOT / "native/target"
+        sp.run(["cargo", "build", "--locked", "--release", "--target-dir", target],
+               cwd=ROOT / "native", check=True)
+        source = target / "release" / binary.name
+    if source.is_file():
+        with tempfile.TemporaryDirectory(dir=PLUGIN_DIR) as tmp:
+            built = Path(tmp) / binary.name
+            shutil.copy(source, built)
+            built.replace(binary)
+    if not binary.exists():
+        print("Cargo unavailable. Installing portable Python hooks.")
+    elif sp.check_output([binary, "--version"], text=True).strip() != f"rolling-hook {VERSION}":
+        sys.exit("The native hook is outdated. Rebuild with Cargo or install the matching bundle.")
 
 
 def inspect():
@@ -25,7 +48,7 @@ def inspect():
             raise RuntimeError("Codex app-server exited before replying")
 
         try:
-            request("initialize", {"clientInfo": {"name": "rolling-slots-check", "version": "0.2.0"},
+            request("initialize", {"clientInfo": {"name": "rolling-slots-check", "version": VERSION},
                                    "capabilities": {"experimentalApi": True}}, 1)
             print('{"method":"initialized","params":{}}', file=server.stdin, flush=True)
             for number, name in enumerate(("skills", "hooks"), 2):
@@ -35,6 +58,11 @@ def inspect():
                 if len(items) != expected:
                     sys.exit(f"Expected {expected} enabled plugin {name}, found {len(items)}. Check Codex settings.")
                 print(f"Codex discovered {name} ({len(items)}).")
+            native = Path(items[0]["sourcePath"]).parents[1] / "rolling-hook"
+            if os.access(native, os.X_OK):
+                print("Installed engine", sp.check_output([native, "--version"], text=True).strip())
+            else:
+                print("Installed engine Python" + (" + jq" if shutil.which("jq") else ""))
             pending = [h["eventName"] for h in items if h["trustStatus"] not in ("trusted", "managed")]
             if pending:
                 print("Review required in /hooks for " + ", ".join(pending) + ".")
@@ -65,10 +93,9 @@ try:
     print("Rolling worker cap:", limits["worker_limit"]())
 except (OSError, ValueError) as error:
     print("Worker scheduling unavailable:", error)
-if not shutil.which("jq"):
-    print("Optional jq unavailable. Tool hooks will use the Python fallback.")
 print("PR events can start the local Codex daemon and queue turns on the original thread.")
 if not sys.argv[1:]:
+    prepare_native()
     sp.run(["codex", "plugin", "marketplace", "add", str(ROOT)], check=True)
     sp.run(["codex", "plugin", "add", PLUGIN], check=True)
 try:

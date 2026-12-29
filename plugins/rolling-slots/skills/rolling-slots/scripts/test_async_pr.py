@@ -24,7 +24,7 @@ class AsyncPRTests(unittest.TestCase):
     def pre(self, tool, data):
         event = dict(session_id="test", hook_event_name="PreToolUse", tool_name=tool,
                      tool_input=data, agent_id="worker")
-        response = subprocess.run([GATE.with_name("tool-hook")], input=json.dumps(event), text=True,
+        response = subprocess.run([os.environ.get("ROLLING_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
                                   env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                   capture_output=True, check=True)
         return json.loads(response.stdout or "{}").get("hookSpecificOutput", {})
@@ -171,7 +171,7 @@ fi
         with patch.dict(os.environ, PATH=str(self.home) + os.pathsep + os.environ["PATH"]):
             event = dict(session_id=thread, hook_event_name="PostToolUse", tool_name="Bash",
                          tool_input={"command": "gh pr create"}, tool_response=URL)
-            result = subprocess.run([GATE.with_name("tool-hook")], input=json.dumps(event), text=True,
+            result = subprocess.run([os.environ.get("ROLLING_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
                                     env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                     timeout=2, capture_output=True, check=True)
             self.assertIn("tracking started", result.stdout)

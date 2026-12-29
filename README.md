@@ -5,20 +5,23 @@ GitHub PR 的 CI 和 Review 由后台进程跟踪，等待期间不占开发槽�
 
 ## 交给另一台 Codex
 
-把下面这句话发给工作机上的 Codex 即可。
+拿到安装包后，可以把下面这句话发给工作机上的 Codex。
 
-> 请从 https://github.com/jingyi-zhao-01/codex-rolling-slots 克隆到长期保留的目录，阅读 AGENTS.md，运行 ./install 安装并检查 Rolling Slots。需要我审核钩子时提醒我，不要代我授权。
+> 请把 Rolling Slots 安装包解压到长期保留的目录，阅读 AGENTS.md，运行 ./install 安装并检查。确认 Installed engine 为 rolling-hook 0.3.0。需要我审核钩子时提醒我，不要代我授权。
 
-需要能读取此私有仓库，以及支持插件、钩子和 `codex queue --resume` 的 Codex CLI、Python 3.11+ 和已登录
+需要支持插件、钩子和 `codex queue --resume` 的 Codex CLI、Python 3.11+ 和已登录
 github.com 的 GitHub CLI。已在 Linux、Codex CLI 0.180.0 验证。使用 POSIX 文件锁，
 macOS 和 WSL 可运行同一套脚本。无需 pip、Node、systemd 或桌面组件。
-如工作机无法访问源仓库，可在公司政策允许的前提下把仓库源码包解压到固定目录，运行同一安装脚本。
+Linux x86_64 离线包已带静态链接的 Rust 程序。源码安装使用 Cargo 和 Rust 1.89+，
+首次编译需要能访问依赖源或已有对应的 Cargo 缓存。没有预编译文件和 Cargo 时，
+安装器保留 Python 版调度。运行 `./install --check` 可查看当前引擎。
 
-手动安装也只需在希望保留插件源码的目录运行以下命令。
+从 Git 安装时，请先确认检出的是所需版本。
 
 ```sh
 gh repo clone jingyi-zhao-01/codex-rolling-slots
 cd codex-rolling-slots
+cat plugins/rolling-slots/.codex-plugin/plugin.json
 ./install
 ```
 
@@ -45,7 +48,10 @@ max_concurrent_threads_per_session = 6
 
 新建、复用和补位都检查容量。超过上限的任务留在队列，进行中下调数值时已有工作自然收尾，
 占用低于新上限才继续补位。大项目有独立任务就滚动填满，任务不足或受依赖限制时允许空闲。
-可选安装 `jq`，普通工具调用就能跳过 Python 调度器。缺少 `jq` 时自动回退。
+Rust 程序直接处理派工、任务接续和常规工具调用，无需另起调度守护进程。
+它沿用原来的 JSON 队列和会话文件锁，原子替换快照。不同会话单独加锁。
+GitHub 命令解析、PR 后台监听、启动说明和异常恢复仍使用 Python。
+Python 版可以选装 `jq` 加速普通工具调用。
 
 ## 直接使用
 
@@ -78,10 +84,24 @@ max_concurrent_threads_per_session = 6
 
 ## 维护
 
-在原目录运行 `git pull --ff-only && ./install` 更新。更改过的钩子可能需要重新审核。
+源码安装在原目录运行 `git pull --ff-only && ./install` 更新。离线安装时请使用完整的新版本包。更改过的钩子可能需要重新审核。
 卸载用 `codex plugin remove rolling-slots@codex-rolling-slots`。
 本地测试使用模拟的 gh，不需要访问 GitHub。
 
 ```sh
 python3 -m unittest discover -s plugins/rolling-slots/skills/rolling-slots/scripts
 ```
+
+### 验证 Rust 版
+
+```sh
+cargo build --manifest-path native/Cargo.toml --release --locked
+export ROLLING_TEST_BIN="$PWD/native/target/release/rolling-hook"
+python3 -m unittest discover -s plugins/rolling-slots/skills/rolling-slots/scripts
+python3 -m unittest native.test_compat
+python3 native/benchmark.py 35
+```
+
+基准在临时目录中运行。每组预热一次，报告中位数和 p95。`old` 和 `rust` 均计入
+Shell、进程启动和文件读写，`direct` 单独测直接执行二进制文件。补位测试会检查落盘结果。
+不会连接 GitHub 或调用模型。
