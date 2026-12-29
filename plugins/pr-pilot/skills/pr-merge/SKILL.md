@@ -6,7 +6,9 @@ description: Verify a GitHub PR is ready for merge and complete an explicitly au
 # Verify merge readiness
 
 Confirm the user's scope, repository, target branch and reviewed SHA. Inspect
-the current diff and review replies. Run the read-only check from this skill.
+the current diff and review replies. Check `gh pr view URL --json closingIssuesReferences`
+against the authorized issues again, especially after edits or retargeting.
+Stop on missing or unintended closing links. Run the read-only check from this skill.
 
 ```sh
 python3 -I <skill-directory>/scripts/ready.py URL BASE_BRANCH REVIEWED_SHA

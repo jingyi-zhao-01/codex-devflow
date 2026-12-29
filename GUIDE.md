@@ -212,9 +212,25 @@ numbers = [42, 57]
 先核实最新状态，优先复用已有 PR。在用户授权内复现、测试、修复，通过 `pr-publish`
 提交 PR，交给 `pr-watch` 跟进 CI 和评审，等待期间释放槽位。配置和 Issue 内容均不授予写入权限。
 
-完整修复且目标为默认分支时，PR 正文写 `Fixes #42`。部分修复或目标为非默认分支
-（如 `dev`）时写 `Refs #42`。合并后重新核对 Issue 状态，仍开放则报告剩余工作。
-参见 [GitHub 关联和关闭规则](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。
+### PR 与 Issue 的关联和关闭
+
+| 场景 | 工作流 |
+| --- | --- |
+| 完整修复且获准解决，目标为默认分支 | 在 PR 正文写 `Closes #42` 或 `Fixes #42`。多个 Issue 各写一次关键词。发布时核对关联。 |
+| 部分修复或目标为非默认分支（如 `dev`） | 写 `Refs #42` 供追踪。最终修复进入默认分支的 PR 再写关闭关键词。 |
+| 直接关闭 PR，未合并 | 不会触发 Issue 自动关闭。核实并报告剩余工作。 |
+| 合入默认分支 | GitHub 默认自动关闭已关联的 Issue。逐条检查真实状态，仍开放时报告，不手动补关。 |
+
+发布后和合并前分别核对目标分支和应关闭的 Issue URL，发现遗漏或多余关联时暂停合并。
+不要猜测编号。只写在提交消息里的关键词不能保证 PR 显示关联。
+
+```sh
+gh pr view PR_URL --json baseRefName,closingIssuesReferences
+gh issue view ISSUE_URL --json url,state,stateReason
+```
+
+参见 [GitHub 关联规则](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+和[仓库自动关闭设置](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-auto-closing-issues)。
 
 ### CI/CD 失败唤醒
 
@@ -328,7 +344,8 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 ### 交付与发布
 
 使用 [`$pr-pilot:pr-publish`](plugins/pr-pilot/skills/pr-publish/SKILL.md) 核对目标仓库和改动范围。
-获准推送后只推工作分支，核对远端分支、PR 的目标分支和提交 SHA，再交给 PR Pilot 监听。
+获准推送后只推工作分支，核对远端分支、PR 的目标分支、提交 SHA 和
+[Issue 关联](#pr-与-issue-的关联和关闭)，再交给 PR Pilot 监听。
 仅本地提交时明确说明尚未推送。DevFlow 的 [main 保护规则](.github/main.ruleset.json)
 只允许通过 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
 

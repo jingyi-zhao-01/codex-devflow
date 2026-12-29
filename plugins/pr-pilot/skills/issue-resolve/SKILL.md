@@ -24,9 +24,8 @@ missing or requirements are unclear, report the blocker and stop.
 4. For an authorized open issue, reproduce it in a clean worktree on a topic
    branch, add a regression check, fix and test. Before publishing, recheck
    the issue and competing PRs. Stop if closed, changed or already covered.
-5. Use `$pr-pilot:pr-publish` within the approved scope. For a complete fix
-   targeting the default branch with permission to resolve, put `Fixes #NUMBER`
-   in the PR body. For partial work or other bases use `Refs #NUMBER`.
-   Verify the PR link with `gh pr view PR_URL --json closingIssuesReferences`.
+5. Pass the verified issue URL, base and scope to `$pr-pilot:pr-publish`.
+   Include whether the fix is complete and authorized to close the issue.
+   Check the returned closing links before reporting the handoff.
 6. Hand off to `$pr-pilot:pr-watch` for CI and review. Release the worker.
    Merge requires separate authorization. After merge repeat step 2.

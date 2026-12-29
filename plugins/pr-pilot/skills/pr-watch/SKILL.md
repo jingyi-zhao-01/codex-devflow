@@ -41,9 +41,10 @@ findings, `$pr-pilot:conflict-fix` for conflicts and `$pr-pilot:pr-merge` for
 final verification. No worker pool is required. For a watch-only request,
 report and stop. Keep the existing subscription after an authorized push.
 
-For an issue fix, on merge or PR closure return to
-`$pr-pilot:issue-resolve` for the final issue check. Do not restart work
-on an unmerged PR or call a still-open issue resolved.
+When an issue PR closes or merges, pass the original issue URLs to
+`$pr-pilot:issue-resolve` for a final check. Closing without merging does
+not close issues. Report outstanding work and stop. After a merge, verify
+each issue's live state. Never close it as a fallback.
 
 Each wake inherits only the original user scope. If the scope is missing,
 report only. Stop for human approval, uncertain intent, a repeated failure

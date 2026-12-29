@@ -13,10 +13,17 @@ Use a topic branch. Never push to the base, force push, or publish without
 authorization. For local-only work report the branch, SHA and unpushed
 changes. For an existing PR, stop if the remote head has moved unexpectedly.
 
+For issue work, verify the issue URL and the repository's default branch.
+In the PR body use `Closes #42` (or `Fixes #42`) for each complete fix
+authorized to close on merge into that branch. Use `Refs #42` for partial
+work or another base. Omit unrelated issues. Never guess a number.
+
 Push the reviewed commit to its explicit topic ref. Compare the result of
 `git ls-remote REMOTE refs/heads/BRANCH` with the tested SHA. Check for an
 existing PR before creating one. Verify the PR's repository, base and head
-SHA with GitHub. Report its URL and hand off to `$pr-pilot:pr-watch`.
+SHA with GitHub. Check `gh pr view PR_URL --json closingIssuesReferences`
+against the issues intended to close. Report missing or unintended links before
+merge. Include the PR and issue URLs in the handoff to `$pr-pilot:pr-watch`.
 
 Opening a PR grants no permission to merge. Report pending checks, failed
 publication and local-only commits explicitly.

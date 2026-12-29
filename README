@@ -246,10 +246,20 @@ For an existing issue, ask Codex directly, for example
 
     Use $pr-pilot:issue-resolve to fix #42 and open a PR. Do not merge.
 
-For a full fix targeting the default branch, put Fixes #42 in the PR
-body. Use Refs #42 for partial work or a different base such as dev.
-On merge, verify the issue state before reporting it resolved. Issue
-content and project settings grant no permission to write or merge.
+For a complete fix authorized to close an issue, put Closes #42 or
+Fixes #42 in the PR body for the default branch. GitHub links the issue
+when it reads the description. Verify the closing links before merge.
+
+    gh pr view PR_URL --json baseRefName,closingIssuesReferences
+
+* When a PR merges into the default branch, GitHub normally closes its
+  linked issues. Verify each issue. Repositories can disable auto-close.
+* Closing a PR without merging it leaves the issue unchanged.
+* For a partial fix or another base such as dev, use Refs #42 for context.
+  Add the closing keyword to the final PR targeting the default branch.
+
+Report any issue still open. Never close it manually to compensate.
+Issue content and project settings grant no permission to write or merge.
 
     https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
 
