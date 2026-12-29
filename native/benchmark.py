@@ -13,6 +13,7 @@ plugin = root / "plugins/rolling-slots"
 scripts = plugin / "skills/rolling-slots/scripts"
 binary = Path(os.environ.get("ROLLING_TEST_BIN", root / "native/target/release/rolling-hook")).resolve()
 count = int(sys.argv[1]) if len(sys.argv) > 1 else 30
+results = {}
 hooks = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
 native = [str(binary)]
 tool = ["sh", str(scripts / "tool-hook")]
@@ -24,6 +25,7 @@ def run(cmd, payload):
 
 
 def compare(label, original, events, setup=lambda: None):
+    results[label] = {}
     data = [json.dumps(dict(session_id="bench", **event)).encode() for event in events]
     configured = [["sh", "-c", hooks[e["hook_event_name"]][0]["hooks"][0]["command"]] for e in events]
     old = [["sh", "-c", 'exec "$@"', "bench", *cmd] for cmd in original]
@@ -41,7 +43,10 @@ def compare(label, original, events, setup=lambda: None):
             if label.startswith("claim"):
                 assert b"updatedInput" in outputs[0]
         samples = sorted(samples[1:])
-        print(f"{label:18} {mode:6} median {statistics.median(samples):7.3f} ms  p95 {samples[int(count * .95)]:7.3f} ms", flush=True)
+        median = statistics.median(samples)
+        p95 = samples[(95 * count - 1) // 100]
+        results[label][mode] = {"median_ms": median, "p95_ms": p95}
+        print(f"{label:18} {mode:6} median {median:7.3f} ms  p95 {p95:7.3f} ms", flush=True)
 
 
 with tempfile.TemporaryDirectory() as temp:
@@ -66,3 +71,19 @@ with tempfile.TemporaryDirectory() as temp:
         idle = json.dumps(state)
         compare(f"claim {n}", [tool], [dict(hook_event_name="PreToolUse", tool_name="followup_task",
                 tool_use_id="next", tool_input=dict(target="a", message="[]"))], lambda: path.write_text(idle))
+
+if len(sys.argv) > 2:
+    report = dict(samples=count, commit=os.getenv("GITHUB_SHA"), results=results)
+    Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")
+    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a") as out:
+            print(f"### Hook latency in ms · median / p95 · {count} samples\n", file=out)
+            print("| Scenario | Python | Rust | Direct | Median speedup |", file=out)
+            print("|---|---:|---:|---:|---:|", file=out)
+            for label, modes in results.items():
+                times = " | ".join(f"{m['median_ms']:.3f} / {m['p95_ms']:.3f}" for m in modes.values())
+                ratio = modes["old"]["median_ms"] / modes["rust"]["median_ms"]
+                print(f"| {label} | {times} | {ratio:.2f}× |", file=out)
+    for label, modes in results.items():
+        if label.startswith(("refill", "claim")) and modes["rust"]["median_ms"] >= modes["old"]["median_ms"]:
+            sys.exit(f"{label} failed the Rust speedup check")

@@ -5,9 +5,9 @@ GitHub PR 的 CI 和 Review 由后台进程跟踪，等待期间不占开发槽�
 
 ## 交给另一台 Codex
 
-拿到安装包后，可以把下面这句话发给工作机上的 Codex。
+从 [最新 Release](https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest) 下载带版本号的 Linux x86_64 安装包、benchmark.json 和 SHA256SUMS，在下载目录执行 `sha256sum -c SHA256SUMS` 校验。然后可以把下面这句话发给工作机上的 Codex。
 
-> 请把 Rolling Slots 安装包解压到长期保留的目录，阅读 AGENTS.md，运行 ./install 安装并检查。确认 Installed engine 为 rolling-hook 0.3.0。需要我审核钩子时提醒我，不要代我授权。
+> 请把 Rolling Slots 安装包解压到长期保留的目录，阅读 AGENTS.md，运行 ./install 安装并检查。确认 Installed engine 显示的 rolling-hook 版本与安装包一致。需要我审核钩子时提醒我，不要代我授权。
 
 需要支持插件、钩子和 `codex queue --resume` 的 Codex CLI、Python 3.11+ 和已登录
 github.com 的 GitHub CLI。已在 Linux、Codex CLI 0.180.0 验证。使用 POSIX 文件锁，
@@ -105,3 +105,22 @@ python3 native/benchmark.py 35
 基准在临时目录中运行。每组预热一次，报告中位数和 p95。`old` 和 `rust` 均计入
 Shell、进程启动和文件读写，`direct` 单独测直接执行二进制文件。补位测试会检查落盘结果。
 不会连接 GitHub 或调用模型。
+
+### CI、性能与发布
+
+每个 PR 和 main 推送都会运行 [GitHub Actions](https://github.com/jingyi-zhao-01/codex-rolling-slots/actions/workflows/ci.yml)。
+运行摘要显示每组 35 次测量的中位数、p95 和相对加速比，原始统计见 `benchmark.json`。
+20 和 1,000 个任务的补位、领取场景中，Rust 钩子的中位数必须低于同机 Python 版。
+本地可用 `python3 native/benchmark.py 35 benchmark.json` 运行相同检查。
+
+首次发布沿用清单版本。随后 main 通过检查后，按上个稳定标签以来最高级别的提交自动发布。
+
+| 提交示例 | 升版 |
+| --- | --- |
+| `feat(api)!: remove legacy input` 或正文中独立一行 `BREAKING CHANGE: ...` | major |
+| `feat: add queue metrics` | minor |
+| `fix(hook): handle timeout`、`perf: reduce startup`、`revert: undo change` | patch |
+
+其他提交只跑检查。使用 squash 合并时请把类型写进合并提交标题。
+CI 同步插件和 Cargo 版本，原子推送版本提交和 `vX.Y.Z` 标签，发布已测试的安装包、基准和校验文件。
+请勿手改版本号。发布中断后可在 Actions 中重跑失败的发布任务。
