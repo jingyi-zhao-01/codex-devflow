@@ -31,7 +31,7 @@ class SlotTest(unittest.TestCase):
 
     def plan(self, *tasks, workers=("a", "b", "c"), invalid=False):
         result = subprocess.run(
-            [Path(__file__).with_name("slots")], text=True, capture_output=True,
+            [Path(__file__).with_name("slots")], text=True, capture_output=True, cwd=self.home,
             env=dict(os.environ, CODEX_HOME=str(self.home)),
             input=json.dumps({"workers": workers, "tasks": tasks}),
         )

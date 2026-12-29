@@ -3,3 +3,4 @@ __pycache__/
 
 /native/target/
 /plugins/rolling-slots/rolling-hook
+/plugins/pr-pilot/pr-hook

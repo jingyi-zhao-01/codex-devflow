@@ -2,14 +2,30 @@ name: CI and release
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  route:
+    if: github.event_name == 'pull_request'
+    name: route-to-${{ github.base_ref }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Verify PR branches
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$GITHUB_BASE_REF" == dev ]]; then exit 0; fi
+          if [[ "$GITHUB_BASE_REF" == main && "$GITHUB_HEAD_REF" == dev && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ]]; then exit 0; fi
+          echo "Use dev for development and a same-repository dev to main PR for releases."
+          exit 1
+
   ci:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -27,7 +43,9 @@ jobs:
           version=$(python3 .github/version.py)
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Test Python fallback
-        run: python3 -m unittest discover -s plugins/rolling-slots/skills/rolling-slots/scripts
+        run: |
+          python3 -m unittest discover -s plugins/rolling-slots/skills/rolling-slots/scripts
+          python3 -m unittest discover -s plugins/pr-pilot/skills/pr-watch/scripts
       - name: Check and build static Rust hook
         run: |
           rustup target add x86_64-unknown-linux-musl
@@ -36,9 +54,11 @@ jobs:
           cargo test --manifest-path native/Cargo.toml --locked
           cargo build --manifest-path native/Cargo.toml --locked --release --target x86_64-unknown-linux-musl
           echo "ROLLING_TEST_BIN=$PWD/native/target/x86_64-unknown-linux-musl/release/rolling-hook" >> "$GITHUB_ENV"
+          echo "PR_TEST_BIN=$PWD/native/target/x86_64-unknown-linux-musl/release/pr-hook" >> "$GITHUB_ENV"
       - name: Test native hook and cross-engine compatibility
         run: |
           python3 -m unittest discover -s plugins/rolling-slots/skills/rolling-slots/scripts
+          python3 -m unittest discover -s plugins/pr-pilot/skills/pr-watch/scripts
           python3 -m unittest native.test_compat
       - name: Benchmark hooks
         run: python3 native/benchmark.py 35 benchmark.json
@@ -48,14 +68,29 @@ jobs:
         with:
           name: benchmark
           path: benchmark.json
-      - name: Package tested binary
+      - name: Package tested binaries
         run: |
           rustup component add rust-docs
           python3 .github/package.py
           tar -xzf codex-rolling-slots-*.tar.gz
           test -x codex-rolling-slots/install
           codex-rolling-slots/native/rolling-hook-linux-x86_64 --version
+          codex-rolling-slots/native/pr-hook-linux-x86_64 --version
           sha256sum codex-rolling-slots-*.tar.gz benchmark.json > SHA256SUMS
+      - name: Verify CI failure wake-up in the release bundle
+        run: |
+          export PR_TEST_BIN="$PWD/codex-rolling-slots/native/pr-hook-linux-x86_64"
+          cd codex-rolling-slots/plugins/pr-pilot/skills/pr-watch/scripts
+          python3 -m unittest -v \
+            test_pace.PaceTests.test_branch_routes \
+            test_pace.PaceTests.test_merge_batch_requires_pin_and_opt_in \
+            test_branches.BranchTests.test_issue_resolution_wake \
+            test_branches.BranchTests.test_issue_listener \
+            test_branches.BranchTests.test_failure_retry_and_recovery \
+            test_branches.BranchTests.test_branch_wake_switches \
+            test_async_pr.AsyncPRTests.test_wake_original_threads_only_on_meaningful_changes \
+            test_async_pr.AsyncPRTests.test_review_thread_wakes \
+            test_async_pr.AsyncPRTests.test_pr_checks_off_preserves_review_wakes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.plan.outputs.version != ''
         with:
@@ -88,9 +123,9 @@ jobs:
           tag="v$VERSION"
           git fetch origin main --tags
           assets=("codex-rolling-slots-$VERSION-linux-x86_64.tar.gz" benchmark.json SHA256SUMS)
+          test "$(git rev-parse origin/main)" = "$GITHUB_SHA" || exit 0
           if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-            test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse origin/main)" || exit 0
-            git diff --quiet "$tag" "$GITHUB_SHA" -- . ':!native/Cargo.toml' ':!native/Cargo.lock' ':!plugins/rolling-slots/.codex-plugin/plugin.json'
+            test "$(git rev-parse "$tag^{commit}")" = "$GITHUB_SHA"
             if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
               if [[ "$draft" == true ]]; then
                 gh release upload "$tag" "${assets[@]}" --clobber
@@ -99,16 +134,8 @@ jobs:
               exit 0
             fi
           else
-            test "$(git rev-parse origin/main)" = "$GITHUB_SHA" || exit 0
-            version=$(python3 .github/version.py)
-            test "$version" = "$VERSION"
-            git add native/Cargo.toml native/Cargo.lock plugins/rolling-slots/.codex-plugin/plugin.json
-            if ! git diff --cached --quiet; then
-              git config user.name 'github-actions[bot]'
-              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-              git commit -m "chore(release): $tag"
-            fi
-            git tag "$tag"
-            git push --atomic origin HEAD:main "refs/tags/$tag"
+            test "$(python3 .github/version.py)" = "$VERSION"
+            git tag "$tag" "$GITHUB_SHA"
+            git push origin "refs/tags/$tag"
           fi
           gh release create "$tag" --verify-tag --generate-notes "${assets[@]}"

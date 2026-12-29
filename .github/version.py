@@ -35,13 +35,14 @@ def prepare():
     tag = next((t for t in tags if re.fullmatch("v" + stable, t)), None)
     version = current
     if tag:
-        if current != tag[1:]:
-            raise ValueError(f"Expected {tag} in plugin.json. CI manages version bumps.")
+        # Tags identify published versions. CI never commits a bump to protected main.
+        version = tag[1:]
         if git("rev-list", "-1", tag) != git("rev-parse", "HEAD"):
             messages = git("log", "--format=%B", "-z", tag + "..HEAD")
-            version = next_version(current, messages.split("\0"))
+            version = next_version(version, messages.split("\0"))
 
-    for path, prefix in [(plugin, '"version": '),
+    for path, prefix in [(Path("plugins/pr-pilot/.codex-plugin/plugin.json"), '"version": '),
+                         (plugin, '"version": '),
                          (Path("native/Cargo.toml"), '[package]\nname = "rolling-hook"\nversion = '),
                          (Path("native/Cargo.lock"), 'name = "rolling-hook"\nversion = ')]:
         content = path.read_text()

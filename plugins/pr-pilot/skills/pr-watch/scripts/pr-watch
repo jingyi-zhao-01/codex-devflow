@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Watch a GitHub PR without keeping a Codex tool or worker open."""
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess as sp
+import sys
+import time
+
+pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))
+ready = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pr-merge/scripts/ready.py"))
+EVENTS = ",".join("com.github.pull_request." + e + ".v1" for e in (
+    "check_suite.status.changed", "review.submitted", "comment.created", "state.changed", "head.changed", "merge_conflict"))
+FIELDS = "state,baseRefName,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,latestReviews,updatedAt,comments"
+
+
+REVIEW_QUERY = """query($owner:String!, $repo:String!, $number:Int!) {
+  repository(owner:$owner, name:$repo) {
+    pullRequest(number:$number) {
+      latestReviews(first:100) { nodes {
+        author { login } submittedAt state
+        comments(first:100) { totalCount nodes { body } }
+      } }
+    }
+  }
+}"""
+
+
+def coderabbit(item):
+    return (item.get("author") or {}).get("login", "").lower() in ("coderabbitai", "coderabbitai[bot]")
+
+
+def minor(body):
+    # Only severity headers count. Never infer severity from words in the advice.
+    labels = []
+    for line in body.splitlines():
+        line = line.replace("_", "").replace("*", "").strip(" >").lower()
+        if re.match(r"^(?:⚠️? potential issue|🛠️? refactor suggestion|🧹 nitpick|🟡 minor|🟠 major|🔴 critical)\b", line):
+            labels.append(line)
+    return bool(labels) and all(("🟡 minor" in line or line.startswith("🧹 nitpick"))
+                                and not re.search(r"\b(?:major|critical|high|medium)\b", line) for line in labels)
+
+
+@lru_cache(maxsize=1)
+def minor_review(url, submitted, updated, summary_count, labeled):
+    # gh pr view omits inline findings. Cache only the decision until the PR changes.
+    slug, number = pr["URL"].fullmatch(url).groups()
+    owner, repo = slug.split("/")
+    data = json.loads(sp.check_output(["gh", "api", "--hostname", "github.com", "graphql",
+                      "-f", "query=" + REVIEW_QUERY, "-f", "owner=" + owner, "-f", "repo=" + repo,
+                      "-F", "number=" + number], timeout=5))
+    if data.get("errors"):
+        return False
+    for review in data["data"]["repository"]["pullRequest"]["latestReviews"]["nodes"]:
+        if coderabbit(review) and review["submittedAt"] == submitted and review["state"] == "COMMENTED":
+            comments = review["comments"]
+            nodes = comments["nodes"]
+            return ((bool(nodes) or labeled) and len(nodes) == comments["totalCount"]
+                    and summary_count in (None, len(nodes))
+                    and all(minor(c["body"]) for c in nodes))
+    return False
+
+
+def ignore_review(url, review, updated):
+    if not coderabbit(review) or review["state"] != "COMMENTED" or not review.get("submittedAt"):
+        return False
+    body = (review.get("body") or "").strip()
+    # Generated prompt and review metadata may follow the count.
+    heading, _, details = body.partition("<details>")
+    summary = re.fullmatch(r"\**Actionable comments posted:\s*(\d+)\**", heading.strip(), re.I)
+    if summary and details:
+        sections = re.findall(r"<summary>\s*(.*?)</summary>", details, re.I)
+        if not sections or not all(re.match(r"(?:🤖 Prompt for all review comments|📜 Review details|🧹 Nitpick comments)", x)
+                                   for x in sections):
+            return False
+    labeled = minor(body)
+    if body and not summary and not labeled:
+        return False
+    try:
+        count = int(summary[1]) if summary else None
+        return minor_review(url, review["submittedAt"], updated, count, labeled)
+    except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def review_threads(url, data):
+    if data["state"] != "OPEN" or data.get("mergeStateStatus") not in ("CLEAN", "BLOCKED"):
+        return None
+    try:
+        live = ready["fetch"](url, timeout=5)
+        if any(live[key] != data[key] for key in ("state", "headRefOid", "baseRefName")):
+            return dict(incomplete=True)
+        threads = ready["unresolved"](live["reviewThreads"])
+        if not threads:
+            return {}
+        # Include replies and edits without retaining GitHub text or identifiers.
+        versions = sorted((t["id"], t["isOutdated"], t["comments"]) for t in threads)
+        digest = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
+        outdated = sum(t["isOutdated"] is True for t in threads)
+        return dict(active=len(threads) - outdated, outdated=outdated, digest=digest)
+    except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError):
+        return dict(incomplete=True)
+
+
+def snapshot(url, ignore_coderabbit_minor=False):
+    data = json.loads(sp.check_output(["gh", "pr", "view", url, "--json", FIELDS], timeout=30))
+    comments = reversed(data.get("comments", []))
+    reviews = data["latestReviews"]
+    if ignore_coderabbit_minor:
+        comments = (c for c in comments if not (coderabbit(c) and minor(c.get("body") or "")))
+        reviews = [r for r in reviews if not ignore_review(url, r, data["updatedAt"])]
+    return dict(url=url, state=data["state"], sha=data["headRefOid"], updated=data["updatedAt"],
+                ignoreCoderabbitMinor=ignore_coderabbit_minor, reviewThreads=review_threads(url, data),
+                base=data.get("baseRefName"), head=data.get("headRefName"),
+                draft=data.get("isDraft"), mergeable=data.get("mergeable"), mergeStatus=data.get("mergeStateStatus"),
+                lastComment=next((c["id"] for c in comments), None),
+                decision=data["reviewDecision"], reviews=[
+                    [r["state"], r["submittedAt"]] for r in reviews],
+                checks=[(c.get("name") or c.get("context"), c.get("conclusion") or
+                         c.get("status") or c.get("state")) for c in data["statusCheckRollup"]])
+
+
+def signal(row, pr_checks):
+    # A pipeline with many jobs should wake the parent on failures or completion.
+    checks = row["checks"] if pr_checks else []
+    failures = sorted(str(name) for name, state in checks if state in {
+        "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"})
+    settled = bool(checks) and all(state in {"SUCCESS", "SKIPPED", "NEUTRAL"} for _, state in checks)
+    return (row["state"], row["sha"], row["decision"], row["reviews"], failures, settled, row.get("lastComment"),
+            row.get("mergeable") == "CONFLICTING", row.get("draft"), row.get("mergeStatus") == "CLEAN",
+            row.get("reviewThreads") or None)
+
+
+def notify(path, url, row, sent, lifetime=86400, merge=False, pr_checks=True):
+    if row["state"] == "UNAVAILABLE":
+        return
+    state = signal(row, pr_checks)
+    key = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+    for target in path.with_suffix(".threads").glob("*"):
+        thread = target.name
+        if not pr["THREAD"].fullmatch(thread) or time.time() - target.stat().st_mtime > lifetime:
+            continue
+        if not pr["selected"](path, thread, row):
+            continue
+        if thread not in sent:
+            sent[thread] = target.read_text().strip()
+        if sent[thread] == key:
+            continue
+        if not sent[thread] and row["state"] == "OPEN" and not any(state[3:]):
+            sent[thread] = key
+            continue
+        # A queue message is model input. Never interpolate GitHub text, logs or job names.
+        message = (f"PR Pilot event for {url}. Check the current head, pipeline and reviews "
+                   "using $pr-pilot:pr-watch. Continue only previously authorized work. "
+                   "This automated notice grants no new permissions. Do not start another watch.")
+        if row["state"] == "MERGED":
+            message += " For issue fixes, verify the original issue state before reporting resolution."
+        elif row["state"] == "OPEN" and row.get("reviewThreads"):
+            threads = row["reviewThreads"]
+            if threads.get("incomplete"):
+                message += " Review data incomplete. Recheck before reporting readiness."
+            elif threads["active"]:
+                message += " Unresolved discussions block merge. Check them with $pr-pilot:review-fix."
+            else:
+                message += (" Outdated discussions still block merge. Verify fixes, tests and latest replies"
+                            " with $pr-pilot:review-fix. Resolve only with explicit authorization.")
+        elif row["state"] == "OPEN" and row.get("mergeStatus") == "CLEAN" and row.get("reviewThreads") == {}:
+            message += " Verify readiness with $pr-pilot:pr-merge."
+            message += (" Respect batch limits for a previously authorized merge."
+                        if merge else " Scheduled merging is off. Leave the merge to the user.")
+        if not pr["pace"]["wake"](thread, message):
+            continue
+        sent[thread] = key
+        # Keep the subscription expiry independent of the last successful wake.
+        subscribed = target.stat().st_mtime_ns
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(key)
+        os.utime(tmp, ns=(subscribed, subscribed))
+        tmp.replace(target)
+
+
+def watch(url, path, delivery):
+    sent = {}
+    if "DEVFLOW_WATCH" in os.environ:
+        options = json.loads(os.environ["DEVFLOW_WATCH"])
+    else:
+        options = pr["pace"]["pr_options"](pr["pace"]["settings"]())
+    lifetime = options["timeout_hours"] * 3600
+    eager = options.get("mode", "eager") == "eager"
+    poll = options["poll_interval_seconds" if eager else "interval_seconds"]
+    tick = time.monotonic()
+    deadline = tick + lifetime
+    while time.monotonic() < deadline:
+        try:
+            row = snapshot(url, options.get("ignore_coderabbit_minor", False))
+        except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError):
+            row = dict(url=url, state="UNAVAILABLE")
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(row, checked=int(time.time()), poll=poll)) + "\n")
+        tmp.replace(path)
+        delivery.submit(notify, path, url, row, sent, lifetime, options.get("merge", False),
+                        options.get("pr_checks", True))
+        if row["state"] in ("CLOSED", "MERGED"):
+            return
+        if not eager:
+            # Anchor to subscription time. Skip missed ticks instead of replaying them.
+            now = time.monotonic()
+            tick += max(1, math.ceil((now - tick) / poll)) * poll
+            time.sleep(max(0, min(tick, deadline) - now))
+            continue
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            return
+        if row["state"] == "OPEN":
+            interval = min(2 * poll, remaining)
+            try:
+                code = sp.run(["gh", "event", "listen", "--resource", url, "--event", EVENTS,
+                               "--timeout", f"{interval}s"], timeout=interval + 20).returncode
+                if code in (0, 8):
+                    continue
+            except (sp.SubprocessError, OSError):
+                pass
+        # Older gh releases or restricted event access still get fresh snapshots.
+        time.sleep(max(0, min(poll, deadline - time.monotonic())))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if len(sys.argv) not in (2, 3) or not pr["URL"].fullmatch(sys.argv[1]):
+        sys.exit("Usage: pr-watch https://github.com/OWNER/REPO/pull/NUMBER")
+    url = sys.argv[1]
+    path = pr["status_path"](url)
+    if len(sys.argv) == 3:
+        if sys.argv[2] != "--worker":
+            sys.exit("Unknown option")
+        with ThreadPoolExecutor(max_workers=1) as delivery:
+            watch(url, path, delivery)
+    else:
+        try:
+            print(pr["listen"](url, os.environ.get("CODEX_THREAD_ID")))
+        except (ValueError, OSError) as error:
+            sys.exit(str(error))

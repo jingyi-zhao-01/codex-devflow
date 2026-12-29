@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"${PLUGIN_ROOT}/pr-hook\" ]; then exec \"${PLUGIN_ROOT}/pr-hook\"; fi\nexec sh \"${PLUGIN_ROOT}/skills/pr-watch/scripts/tool-hook\"",
+            "timeout": 5
+          }
+        ],
+        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|mcp__(codex_apps__github_|github__)(create|update|merge)_pull_request)$"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"${PLUGIN_ROOT}/pr-hook\" ]; then exec \"${PLUGIN_ROOT}/pr-hook\"; fi\nexec sh \"${PLUGIN_ROOT}/skills/pr-watch/scripts/tool-hook\"",
+            "timeout": 5
+          }
+        ],
+        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|mcp__codex_apps__github_create_pull_request|mcp__github__create_pull_request)$"
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"${PLUGIN_ROOT}/pr-hook\" ]; then exec \"${PLUGIN_ROOT}/pr-hook\"; fi\nexec sh \"${PLUGIN_ROOT}/skills/pr-watch/scripts/tool-hook\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

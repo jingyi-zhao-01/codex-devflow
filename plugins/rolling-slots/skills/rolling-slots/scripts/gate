@@ -61,8 +61,8 @@ def enqueue(state, message):
         jobs[key] = job
 
 
-def schedule(state, first=None):
-    limit = allocator["worker_limit"]()
+def schedule(state, cwd, first=None):
+    limit = allocator["worker_limit"](cwd)
     pool = state["workers"]
     # Allocate only as many identities as jobs could use, plus a separate reviewer.
     for index in range(len(pool), min(limit, len(state["jobs"]) + 1)):
@@ -161,7 +161,7 @@ def handle(event, state, kind, tool):
                 record["path"] = response["task_name"]
         if "agent" in record:
             record.pop("time", None)
-        plan = schedule(state)
+        plan = schedule(state, event.get("cwd"))
         if plan:
             return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": needed(state, plan)}}
         return
@@ -174,13 +174,13 @@ def handle(event, state, kind, tool):
         job.pop("worker")
         job.pop("prompt")
         job["stage"] = "done"
-        plan = schedule(state, worker)
+        plan = schedule(state, event.get("cwd"), worker)
         if worker in plan:
             return decision(claim(state, worker, plan[worker]) +
                             "\nInclude prior job results from this turn in your final handoff.")
         return
     if kind == "Stop":
-        plan = schedule(state)
+        plan = schedule(state, event.get("cwd"))
         if plan:
             return decision(needed(state, plan))
         if any("worker" in job for job in jobs.values()):
@@ -196,13 +196,13 @@ def handle(event, state, kind, tool):
     if tool in cancel or tool == "list_agents":
         return
     if tool not in dispatch:
-        plan = schedule(state)
+        plan = schedule(state, event.get("cwd"))
         if plan:
             raise ValueError(needed(state, plan))
         return
     require("items" not in args and not args.get("interrupt"), format_hint)
     enqueue(state, args.get("message"))
-    plan = schedule(state)
+    plan = schedule(state, event.get("cwd"))
     require(plan, "No eligible free worker. Wait for completion or use a different reviewer.")
     target = next(iter(plan))
     record = workers[target]
@@ -227,13 +227,6 @@ def main(event):
     session = event["session_id"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", session), "Invalid Codex session")
     folder = home / "rolling-slots"
-    if kind == "UserPromptSubmit" and not (folder / (session + ".prs")).is_dir():
-        return
-    if kind in ("UserPromptSubmit", "PreToolUse", "PostToolUse") and tool not in dispatch | cancel:
-        observe_pr = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pr-watch/scripts/async_pr.py"))["observe"]
-        notice = observe_pr(event, folder)
-        if notice:
-            return notice
     path = folder / (session + ".json")
     if kind == "PreToolUse" and tool not in dispatch | cancel | {"send_message", "resume_agent", "spawn_agents_on_csv"}:
         if event.get("agent_id") or tool == "list_agents":

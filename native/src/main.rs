@@ -1,4 +1,4 @@
-//! Native hook for frequent events. The existing gate owns GitHub parsing and recovery.
+//! Native hook for frequent events. The existing gate owns recovery.
 mod schedule;
 use anyhow::{Context, Result, ensure};
 use schedule::State;
@@ -26,7 +26,18 @@ struct Agents {
     max_threads: Option<usize>,
 }
 
-fn limit(home: &Path) -> Result<usize> {
+#[derive(Deserialize)]
+struct Project {
+    #[serde(default)]
+    dispatch: Dispatch,
+}
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dispatch {
+    slots: Option<usize>,
+}
+
+fn limit(home: &Path, cwd: Option<&Path>) -> Result<usize> {
     let config: Config = match fs::read_to_string(home.join("config.toml")) {
         Ok(text) => toml::from_str(&text)
             .map_err(|_| anyhow::anyhow!("Cannot read agents configuration"))?,
@@ -42,6 +53,26 @@ fn limit(home: &Path) -> Result<usize> {
         n > 0 && a.enabled.unwrap_or(true),
         "Rolling slots needs enabled agents and a positive worker limit"
     );
+    let start = match cwd {
+        Some(path) => path.to_path_buf(),
+        None => env::current_dir()?,
+    };
+    for dir in start.ancestors() {
+        match fs::read_to_string(dir.join(".devflow.toml")) {
+            Ok(text) => {
+                let project: Project = toml::from_str(&text)
+                    .map_err(|_| anyhow::anyhow!("Invalid .devflow.toml or dispatch.slots"))?;
+                let slots = project.dispatch.slots.unwrap_or(n);
+                ensure!(slots > 0, "dispatch.slots must be a positive integer");
+                return Ok(n.min(slots));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+        if dir.join(".git").try_exists()? {
+            break;
+        }
+    }
     Ok(n)
 }
 
@@ -52,30 +83,12 @@ enum Outcome {
 }
 use Outcome::*;
 
-fn changed(dir: &Path, home: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return false;
-    };
-    let root = home.join(".local/state/codex-rolling-slots");
-    for entry in entries.flatten() {
-        let p = entry.path();
-        if p.extension().is_some_and(|e| e == "watch") {
-            let file = root.join(p.file_name().unwrap()).with_extension("json");
-            if file.metadata().and_then(|v| v.modified()).ok()
-                > p.metadata().and_then(|v| v.modified()).ok()
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 // Borrow potentially large tool output. Only a new worker identity needs decoding.
 #[derive(Deserialize)]
 struct Event<'a> {
     hook_event_name: String,
     session_id: String,
+    cwd: Option<PathBuf>,
     tool_name: Option<String>,
     tool_use_id: Option<String>,
     agent_id: Option<String>,
@@ -118,9 +131,6 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
         .unwrap_or_else(|| codex.clone())
         .join("rolling-slots");
     let base = folder.join(session);
-    if kind == "UserPromptSubmit" && !base.with_extension("prs").try_exists()? {
-        return Ok(Skip);
-    }
     if pre || post {
         if matches!(
             tool,
@@ -130,32 +140,12 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
                 | "resume_agent"
                 | "spawn_agents_on_csv"
                 | "send_message"
-        ) || raw.ends_with("create_pull_request")
-        {
+        ) {
             return Ok(Python);
         }
         if !dispatch {
-            if matches!(
-                raw,
-                "Bash" | "shell" | "shell_command" | "exec_command" | "functions.exec_command"
-            ) {
-                let cmd = args.get("cmd").or_else(|| args.get("command"));
-                if cmd.is_some_and(|v| {
-                    v.as_str()
-                        .is_none_or(|s| s.contains("gh") || s.contains("pr-watch"))
-                }) {
-                    return Ok(Python);
-                }
-            }
-            if agent.is_some() || tool == "list_agents" {
+            if post || agent.is_some() || tool == "list_agents" {
                 return Ok(Skip);
-            }
-            if post {
-                return Ok(if changed(&base.with_extension("prs"), &home) {
-                    Python
-                } else {
-                    Skip
-                });
             }
             if !base.with_extension("pending").try_exists()? {
                 return Ok(Skip);
@@ -253,7 +243,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             if rec.contains_key("agent") {
                 rec.remove("time");
             }
-            match state.next(limit(&codex)?, None)? {
+            match state.next(limit(&codex, e.cwd.as_deref())?, None)? {
                 Some((w, _)) => Reply(
                     json!({"hookSpecificOutput":{"hookEventName":kind,"additionalContext":state.needed(w,false)}}),
                 ),
@@ -276,7 +266,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             job.worker = None;
             job.prompt = None;
             job.stage = "done".into();
-            match state.next(limit(&codex)?, Some(w))? {
+            match state.next(limit(&codex, e.cwd.as_deref())?, Some(w))? {
                 Some((w, j)) => Reply(
                     json!({"decision":"block","reason":state.claim(w,j)+"\nInclude prior job results from this turn in your final handoff."}),
                 ),
@@ -284,7 +274,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             }
         }
         "Stop" => {
-            let reason = if let Some((w, _)) = state.next(limit(&codex)?, None)? {
+            let reason = if let Some((w, _)) = state.next(limit(&codex, e.cwd.as_deref())?, None)? {
                 state.needed(w, false)
             } else if state.jobs.values().any(|j| j.worker.is_some()) {
                 "A rolling job is still running. Check native agent status and wait or interrupt if blocked.".into()
@@ -294,7 +284,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             return Ok(Reply(json!({"decision":"block","reason":reason})));
         }
         _ if !dispatch => {
-            if let Some((w, _)) = state.next(limit(&codex)?, None)? {
+            if let Some((w, _)) = state.next(limit(&codex, e.cwd.as_deref())?, None)? {
                 anyhow::bail!("{}", state.needed(w, false))
             }
             return Ok(Skip);
@@ -306,9 +296,11 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
                 "Use a JSON array in message."
             );
             state.enqueue(message)?;
-            let (w, j) = state.next(limit(&codex)?, None)?.context(
-                "No eligible free worker. Wait for completion or use a different reviewer.",
-            )?;
+            let (w, j) = state
+                .next(limit(&codex, e.cwd.as_deref())?, None)?
+                .context(
+                    "No eligible free worker. Wait for completion or use a different reviewer.",
+                )?;
             if tool == "spawn_agent" {
                 ensure!(
                     state.workers[w].get("agent").is_none(),

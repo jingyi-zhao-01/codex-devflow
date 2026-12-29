@@ -2,11 +2,11 @@ Jingyi’s DevFlow
 ================
 
 DevFlow is Jingyi’s workflow for parallel development and pull request
-follow-up in Codex. The Rolling Slots plugin provides both in v0.4.
+follow-up in Codex. It ships as two independent plugins.
 
-* Rolling Slots gives the next ready task to the first free worker.
-* PR Watch follows GitHub checks and reviews in the background and can
-  wake the original Codex session when a pull request needs attention.
+* Rolling Slots assigns the next ready task to the first free worker.
+* PR Pilot watches GitHub in the background and can wake the original
+  session when an issue changes, CI fails or a PR needs attention.
 
 A PR waiting for CI uses no worker slot. With your permission, Codex
 can investigate a failure, test a fix and push it to the PR branch
@@ -15,11 +15,30 @@ while other workers continue their tasks.
 Quick Start
 -----------
 
-* Get the latest release
+From the root of this checkout or an unpacked release (0.5.0 or later),
+check the environment and install both plugins. Keep this directory.
+Codex uses it as the local plugin marketplace.
+
+    ./install --doctor
+    ./install
+
+In Codex, open /hooks and review the hooks for Rolling Slots and
+PR Pilot. If you used the old manual hooks, see Upgrading below.
+Start a fresh session and verify the installation.
+
+    ./install --check
+
+For PR follow-up alone, use the same plugin name in each command.
+Review its hooks before the final check.
+
+    ./install pr-pilot --doctor
+    ./install pr-pilot
+    ./install pr-pilot --check
+
+To install the scheduler alone, substitute rolling-slots for pr-pilot.
+
+* Releases and downloads
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
-* Install from a checkout or unpacked release with ./install
-* Review the plugin in /hooks and start a new Codex session
-* Check the installation with ./install --check
 
 Essential Documentation
 -----------------------
@@ -28,18 +47,25 @@ Essential Documentation
   https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md
 * Instructions for coding agents in AGENTS.md
 * Worker dispatch in plugins/rolling-slots/skills/rolling-slots/SKILL.md
-* Pull request tracking in plugins/rolling-slots/skills/pr-watch/SKILL.md
+* Pull request tracking in plugins/pr-pilot/skills/pr-watch/SKILL.md
 
 
 Who Are You?
 ============
 
-Using Codex
------------
+Installing on a New Machine
+---------------------------
 
-Use a POSIX system with Python 3.11 or later, GitHub CLI signed in to
-github.com, and a Codex CLI with plugins, hooks and support for
-codex queue --resume. Linux x86_64 releases include the Rust executable.
+Both plugins need Python 3.11 or later and Codex CLI with plugin and
+hook support on a POSIX system. Linux x86_64 releases include both Rust
+executables. Source installs can fall back to Python.
+
+Rolling Slots needs no GitHub access. PR Pilot needs GitHub CLI signed
+in to github.com and a Codex CLI that supports the local daemon and
+queue --resume. Run ./install pr-pilot --doctor to check these first.
+
+Running Parallel Tasks
+----------------------
 
 To try rolling dispatch, open this repository in Codex and ask it to
 check four independent parts of the project.
@@ -47,39 +73,309 @@ check four independent parts of the project.
     $rolling-slots:rolling-slots Check the installer, scheduler, PR
     listener and release workflow in parallel. Report findings only.
 
-By default three workers can run at once. When one finishes, it can take
-the fourth task without waiting for the other two. To change the limit,
-edit the agents section of ~/.codex/config.toml and start a new session.
+With three slots, the first available worker picks up the fourth task.
+The user limit comes from the agents section of ~/.codex/config.toml.
+This example allows up to six workers per session.
 
     [agents]
     max_concurrent_threads_per_session = 6
 
+Start a new session after changing the user limit. The lower of the user
+and project limits applies. This repository still uses three slots.
+
+Pacing Pull Requests
+--------------------
+
+This is the .devflow.toml used to develop DevFlow. Copy it to the root
+of another repository to use the same limits.
+
+    [dispatch]
+    slots = 3
+
+    [branches]
+    development = "dev"
+    production = "main"
+
+    [pull_requests]
+    max_open = 10
+    max_per_hour = 6
+    min_interval_seconds = 300
+
+    [watch]
+    mode = "eager"
+    interval_seconds = 300
+    branches = ["dev", "main"]
+    poll_interval_seconds = 60
+    timeout_hours = 24
+
+    [wake]
+    branch_failure = true
+    branch_recovery = true
+    pr_checks = true
+
+    [issues]
+    enabled = true
+    resolve = true
+
+    [review]
+    ignore_coderabbit_minor = true
+
+    [merge]
+    enabled = false
+    interval_seconds = 600
+    max_per_batch = 2
+
+Run the installer's --doctor command from the target repository to see
+the effective settings. Without a project file, PR pacing is off.
+
+* Creation. PR Pilot admits up to six attempts per rolling hour, at
+  least five minutes apart. Failed attempts count. At ten open PRs,
+  including drafts, it defers creation so you can work on the backlog.
+* Waiting. PR Pilot checks capacity in the background and can wake the
+  parent session to retry. It never replays a write command.
+* Merging. Scheduled merges are off here. With enabled = true, Codex
+  still needs explicit permission to merge. These settings admit at
+  most two merge attempts in any ten-minute window.
+
+Sessions on the same machine and OS account share limits per GitHub
+repository. Use one direct gh pr create or gh pr merge command per tool
+call, or the supported GitHub connector. Ordinary git pushes, browser
+actions and other machines are outside these limits.
+
+Choosing a PR Base
+------------------
+
+The optional [branches] section requires two distinct literal names.
+It controls PR destinations. The branches list in [watch] only selects
+Actions runs. Omit [branches] to keep the project's existing routing.
+
+    gh pr create --base dev --head fix/example --fill
+    gh pr create --base main --head dev --fill
+
+Use the second command only for an authorized release from this
+repository. Always name the base. If dev is missing, stop. Never retry
+against the default branch. For issue fixes, use Refs on the dev PR and
+carry authorized closing links into the final release PR.
+
+PR Pilot checks direct gh pr create, new and edit commands and supported
+GitHub connector calls locally before reserving capacity. A base edit can
+target development only. The merge preflight verifies the live head and
+repository. Shell wrappers, raw API calls and other clients can bypass
+local hooks. DevFlow's main ruleset requires ci and route-to-main from
+GitHub Actions. Keep the workflow and ruleset aligned with [branches]
+when changing this repository's release route.
+
+Choosing When to Follow Up
+--------------------------
+
+PR Pilot checks a PR once on subscription. Choose one mode in [watch]
+before starting a listener. Sessions following the same PR share its
+schedule. A check that finds no change uses no model call.
+
+* "eager" (default) checks again on GitHub events. If events are
+  unavailable, it polls every poll_interval_seconds (default 60).
+* "interval" skips event subscriptions. Set interval_seconds to a
+  positive number of seconds (default 300). A slow check skips missed
+  ticks. Changes that revert between checks can go unnoticed.
+
+For example, to check PRs every ten minutes and watch deployments on
+main and release branches, replace the [watch] section with this one.
+
+    [watch]
+    mode = "interval"
+    interval_seconds = 600
+    branches = ["main", "release/*"]
+
+Standalone GitHub Actions monitoring is off unless branches is set.
+The first parent prompt in a project starts one listener per repository.
+It wakes that session on new failures and recoveries. It reads the
+latest 100 runs every poll_interval_seconds, scoped to the branch for
+one exact name and to the repository otherwise. PR and merge queue
+events are excluded. Set branches = [] to stop on the next poll.
+
+To filter notifications for subscribed PRs, add either or both lines
+under [watch]. Both must match when set. Omitting a filter allows all
+branches. An empty list allows none. Names are case sensitive and *
+also matches slashes.
+
+    pr_base_branches = ["main", "release/*"]
+    pr_head_branches = ["feature/*", "fix/*"]
+
+Waking Codex on CI Failures
+---------------------------
+
+The [wake] settings above are the defaults. Each accepts true or false.
+To get branch failures without a second message on recovery, change
+branch_recovery to false. Run ./install pr-pilot --doctor from the
+project root to check the effective settings.
+
+* branch_failure wakes the session on a new failed, timed-out,
+  startup-failed or action-required run on a watched branch.
+* branch_recovery wakes it on the next successful attempt or newer
+  run of the same workflow on that branch. Both branch settings are
+  read on each poll. Without watch.branches, neither has any effect.
+* pr_checks wakes a subscribed PR session when checks fail or settle.
+  The first listener for a PR reads this setting at startup. Reviews,
+  new commits and merge readiness can still wake it independently.
+
+GitHub Actions reports the result. The local listener queues the
+notification with codex queue --resume. Keep it running with gh signed
+in. No Codex credentials belong on the runner. The listener retries a
+failed queue request while it is running. A wake may use model quota.
+It grants no permission to push, rerun a deployment or merge.
+
+For a project that merges into dev, use this in its .devflow.toml.
+
+    [watch]
+    branches = ["dev"]
+    pr_base_branches = ["dev"]
+
+    [wake]
+    branch_failure = true
+    pr_checks = true
+
+Before merge, pr_base_branches filters PRs you already follow. It does
+not discover other open PRs. After merge, branches covers GitHub Actions
+runs on dev even if nobody subscribed to the PR. The project must run
+a workflow on dev, for example on push. A branch subscription does not
+create a workflow or change its triggers. Keep the local listener online.
+
+Following GitHub Issues
+-----------------------
+
+DevFlow enables issue monitoring here. Other projects opt in by adding
+the following section to .devflow.toml.
+
+    [issues]
+    enabled = true
+    resolve = true
+    numbers = [42, 57]
+
+Omit numbers for all issues. An empty list or enabled = false stops the
+listener. The next parent prompt in the project starts a background
+listener independent of CI. It uses watch.poll_interval_seconds and
+watch.timeout_hours. Each poll reads the 100 most recently updated
+issues, including closed ones. Updates outside that window can be missed.
+
+New issues and changes to updatedAt wake the original session. Repeated
+snapshots are silent. Old issues do not trigger a backlog on startup.
+Only issue URLs and fixed instructions enter the queue.
+
+Resolving Issues
+----------------
+
+With resolve omitted or false, $pr-pilot:issue-watch only reports updates.
+DevFlow sets resolve = true to route them to $pr-pilot:issue-resolve.
+The agent checks the live issue and existing work. Within the original
+user authorization it follows an existing PR or reproduces the problem,
+tests a fix and uses pr-publish and pr-watch for delivery, CI and review.
+For an existing issue, ask Codex directly, for example
+
+    Use $pr-pilot:issue-resolve to fix #42 and open a PR. Do not merge.
+
+For a complete fix authorized to close an issue, put Closes #42 or
+Fixes #42 in the PR body for the default branch. GitHub links the issue
+when it reads the description. Verify the closing links before merge.
+
+    gh pr view PR_URL --json baseRefName,closingIssuesReferences
+
+* When a PR merges into the default branch, GitHub normally closes its
+  linked issues. Verify each issue. Repositories can disable auto-close.
+* Closing a PR without merging it leaves the issue unchanged.
+* For a partial fix or another base such as dev, use Refs #42 for context.
+  Add the closing keyword to the final PR targeting the default branch.
+
+Report any issue still open. Never close it manually to compensate.
+Issue content and project settings grant no permission to write or merge.
+
+    https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+
+Filtering CodeRabbit Feedback
+-----------------------------
+
+In [review], ignore_coderabbit_minor = true silences CodeRabbit comments
+and COMMENTED reviews identified entirely as Minor or Nitpick. DevFlow
+enables it here. Other projects default to false. The PR listener reads
+it at startup. Mixed or uncertain findings, human feedback and requests
+for changes still count. Required checks and unresolved threads still
+block merge. Review text stays out of snapshots and queue messages.
+
+Handling Outdated Discussions
+-----------------------------
+
+GitHub can report CLEAN while an outdated discussion is still open.
+For CLEAN or BLOCKED pull requests the background listener checks up to
+100 threads. A new reply or resolution can wake Codex on the same commit.
+Incomplete data blocks the merge check.
+
+Use review-fix to verify the current code, a regression test and the
+latest replies. If the fix already landed on the PR branch, report the
+evidence. Resolve only a specifically authorized thread, then run the
+merge check again.
+
 Following a Pull Request
 ------------------------
 
-Replace the example URL with the pull request you want to follow.
+Replace the URL below with your PR. For notifications only, ask Codex
+to watch and report.
 
-    $rolling-slots:pr-watch Follow https://github.com/OWNER/REPO/pull/123
-    and tell me if a check fails or a reviewer requests changes.
+    $pr-pilot:pr-watch Follow https://github.com/OWNER/REPO/pull/123
+    and report failing checks or review requests. Make no changes.
 
-To let Codex work toward a merge, specify what it may change.
+To have Codex work toward a merge, tell it what it may change.
 
-    $rolling-slots:pr-watch Follow https://github.com/OWNER/REPO/pull/123
-    until it is ready to merge. Verify failures against the latest commit.
-    Fix confirmed problems, run tests and push only to this PR branch.
-    Leave comments, approvals and the merge to me.
+    $pr-pilot:pr-watch Follow https://github.com/OWNER/REPO/pull/123
+    until it is ready to merge. Verify CI failures and review findings
+    against the current head. Fix confirmed problems, run tests and
+    push to this PR branch only. Stop if the same failure persists
+    after two attempts. Leave comments, approvals and the merge to me.
 
-The listener reads GitHub events and can wake the original Codex session.
-A wake-up can consume model quota. The listener does not post comments,
-push commits or merge pull requests.
+The read-only listener stops when the PR closes or timeout_hours
+elapses (default 24 hours). Waking a session can consume model quota.
+
+Codex loads ci-fix, review-fix or conflict-fix as needed. Before an
+authorized merge, pr-merge checks the reviewed commit, target branch,
+CI results and unresolved discussions. A notification grants no new
+permissions.
+
+Upgrading
+---------
+
+Upgrade in place or run ./install --doctor before switching directories.
+To upgrade both plugins from 0.4, run ./install. Replace
+$rolling-slots:pr-watch with $pr-pilot:pr-watch. If you only want
+PR Pilot, disable the old combined plugin first. The marketplace
+identifier remains codex-rolling-slots.
+
+If you previously installed hooks by hand, check /hooks for entries
+that run ~/.agents/skills/rolling-slots/scripts/gate. After reviewing
+the replacement plugins, disable only those old entries to avoid
+dispatching work or starting listeners twice.
+
+Start a fresh session and run ./install --check again. Exit status 0
+means the selected plugins passed verification. Exit status 2 means
+setup needs attention. Check the output for missing dependencies,
+pending hook reviews or duplicate hooks.
 
 Developing DevFlow
 ------------------
 
-The Rust scheduler lives in native/src/schedule.rs. The Python fallback
-shares its queue and file locks. See GUIDE.md for the test commands.
+Use $pr-pilot:pr-publish to deliver tested changes to a topic branch.
+Verify the remote commit and PR head before reporting publication.
+Main accepts release PRs from dev by squash or rebase. The repository
+rules are recorded in .github/main.ruleset.json. CI tags the merged
+commit and stages release versions in the bundle without pushing main.
 
-Build the native hook and run the local benchmarks from the project root.
+The scheduler lives in native/src/schedule.rs. The Python fallback
+shares its queue and file locks. The PR listener lives in
+plugins/pr-pilot/skills/pr-watch/scripts/pr-watch. See GUIDE.md for
+the test commands.
+
+Before publishing, CI runs the packaged PR hook with simulated GitHub
+events and a local queue stub. It checks the target thread, duplicate
+failures, a rejected queue request, recovery and the wake settings.
+
+Build the native hooks and run the local benchmarks from the project root.
 
     cargo build --manifest-path native/Cargo.toml --release --locked
     python3 native/benchmark.py 35 native/target/benchmark.json
@@ -97,7 +393,7 @@ and 95th percentile. It excludes model inference and GitHub wait time.
 References
 ==========
 
-* OpenAI Codex, the host for the plugin
+* OpenAI Codex, the host for both plugins
   https://github.com/openai/codex
 * Codex hooks and configuration
   https://learn.chatgpt.com/docs/hooks

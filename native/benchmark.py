@@ -14,8 +14,8 @@ scripts = plugin / "skills/rolling-slots/scripts"
 binary = Path(os.environ.get("ROLLING_TEST_BIN", root / "native/target/release/rolling-hook")).resolve()
 count = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 results = {}
-hooks = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
-native = [str(binary)]
+pilot = root / "plugins/pr-pilot"
+pr_binary = Path(os.environ.get("PR_TEST_BIN", binary.with_name("pr-hook"))).resolve()
 tool = ["sh", str(scripts / "tool-hook")]
 gate = ["python3", "-IS", str(scripts / "gate")]
 
@@ -24,9 +24,13 @@ def run(cmd, payload):
     return subprocess.run(cmd, input=payload, check=True, capture_output=True).stdout
 
 
-def compare(label, original, events, setup=lambda: None):
+def compare(label, original, events, setup=lambda: None, *, pr=False):
+    source, engine = (pilot, pr_binary) if pr else (plugin, binary)
+    hooks = json.loads((source / "hooks/hooks.json").read_text())["hooks"]
+    os.environ["PLUGIN_ROOT"] = str(Path(temp) / "plugins" / source.name)
+    native = [str(engine)]
     results[label] = {}
-    data = [json.dumps(dict(session_id="bench", **event)).encode() for event in events]
+    data = [json.dumps({"session_id": "bench", **event}).encode() for event in events]
     configured = [["sh", "-c", hooks[e["hook_event_name"]][0]["hooks"][0]["command"]] for e in events]
     old = [["sh", "-c", 'exec "$@"', "bench", *cmd] for cmd in original]
     for mode, cmds in (("old", old), ("rust", configured), ("direct", [native] * len(data))):
@@ -36,7 +40,7 @@ def compare(label, original, events, setup=lambda: None):
             start = time.perf_counter_ns()
             outputs = [run(c, p) for c, p in zip(cmds, data)]
             samples.append((time.perf_counter_ns() - start) / 1e6)
-            if label in ("shell pre + post", "idle prompt"):
+            if label in ("shell pre + post", "idle prompt", "slots shell pre"):
                 assert not any(outputs)
             if label.startswith("refill"):
                 assert b"job 3," in outputs[0] and json.loads(path.read_text())["jobs"]["3"]["worker"] == "a"
@@ -50,17 +54,22 @@ def compare(label, original, events, setup=lambda: None):
 
 
 with tempfile.TemporaryDirectory() as temp:
-    installed = Path(temp) / "plugin"
-    installed.mkdir()
-    (installed / "rolling-hook").symlink_to(binary)
-    (installed / "skills").symlink_to(plugin / "skills", target_is_directory=True)
-    os.environ.update(HOME=temp, CODEX_HOME=temp, PLUGIN_DATA=temp, PLUGIN_ROOT=str(installed))
+    for source, engine, name in ((plugin, binary, "rolling-hook"), (pilot, pr_binary, "pr-hook")):
+        installed = Path(temp) / "plugins" / source.name
+        installed.mkdir(parents=True)
+        (installed / name).symlink_to(engine)
+        (installed / "skills").symlink_to(source / "skills", target_is_directory=True)
+    os.environ.update(HOME=temp, CODEX_HOME=temp, PLUGIN_DATA=temp)
     Path(temp, "config.toml").write_text("[agents]\nmax_concurrent_threads_per_session=3\n")
     path = Path(temp, "rolling-slots/bench.json")
     path.parent.mkdir()
-    compare("idle prompt", [gate], [dict(hook_event_name="UserPromptSubmit", prompt="Hello")])
+    pr_tool = ["sh", str(pilot / "skills/pr-watch/scripts/tool-hook")]
+    prompt = dict(hook_event_name="UserPromptSubmit", session_id="00000000-0000-4000-8000-000000000001",
+                  cwd=temp, prompt="Hello")
+    compare("idle prompt", [pr_tool], [prompt], pr=True)
     shell = dict(tool_name="Bash", tool_input=dict(command="git status"))
-    compare("shell pre + post", [tool, tool], [dict(shell, hook_event_name=k) for k in ("PreToolUse", "PostToolUse")])
+    compare("shell pre + post", [pr_tool, pr_tool], [dict(shell, hook_event_name=k) for k in ("PreToolUse", "PostToolUse")], pr=True)
+    compare("slots shell pre", [tool], [dict(shell, hook_event_name="PreToolUse")])
     for n in (20, 1000):
         jobs = {str(i): dict(id=str(i), stage="task", prompt="check " + str(i)) for i in range(n)}
         for i, worker in enumerate("abc"):
@@ -74,7 +83,7 @@ with tempfile.TemporaryDirectory() as temp:
                 tool_use_id="next", tool_input=dict(target="a", message="[]"))], lambda: path.write_text(idle))
 
 if len(sys.argv) > 2:
-    files = [root / "AGENTS.md", *sorted((plugin / "skills").glob("*/SKILL.md"))]
+    files = [root / "AGENTS.md", *sorted((root / "plugins").glob("*/skills/*/SKILL.md"))]
     sizes = {str(f.relative_to(root)): f.stat().st_size for f in files}
     report = dict(samples=count, commit=os.getenv("GITHUB_SHA"), results=results, instruction_bytes=sizes)
     Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")

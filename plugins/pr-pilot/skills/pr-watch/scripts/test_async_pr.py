@@ -7,11 +7,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
-GATE = Path(__file__).with_name("gate")
-PR = GATE.resolve().parents[2] / "pr-watch/scripts"
+PR = Path(__file__).resolve().parent
+GATE = PR / "async_pr.py"
 URL = "https://github.com/example/test-repo/pull/123"
 MCP = "mcp__codex_apps__github_create_pull_request"
 
@@ -23,9 +23,9 @@ class AsyncPRTests(unittest.TestCase):
         self.hook = runpy.run_path(str(GATE))["main"]
 
     def pre(self, tool, data):
-        event = dict(session_id="test", hook_event_name="PreToolUse", tool_name=tool,
+        event = dict(session_id="test", cwd=str(self.home), hook_event_name="PreToolUse", tool_name=tool,
                      tool_input=data, agent_id="worker")
-        response = subprocess.run([os.environ.get("ROLLING_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
+        response = subprocess.run([os.environ.get("PR_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
                                   env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                   capture_output=True, check=True)
         return json.loads(response.stdout or "{}").get("hookSpecificOutput", {})
@@ -102,9 +102,9 @@ class AsyncPRTests(unittest.TestCase):
         path.write_text(json.dumps(row))
         self.assertIsNone(self.hook(dict(event, session_id="other")))
         notice = subprocess.check_output(
-            [os.environ.get("ROLLING_TEST_BIN", GATE)], input=json.dumps(event), text=True,
+            [os.environ.get("PR_TEST_BIN", GATE)], input=json.dumps(event), text=True,
             env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])))
-        self.assertIn("$rolling-slots:pr-watch", notice)
+        self.assertIn("$pr-pilot:pr-watch", notice)
         self.assertIn(URL, notice)
         self.assertNotIn("untrusted text", notice)
         path.write_text(json.dumps(dict(row, checked=9999999998)))
@@ -130,19 +130,138 @@ class AsyncPRTests(unittest.TestCase):
         send()
         run.assert_not_called()
         send(checks=[["untrusted", "FAILURE"]])
+        sent.clear()  # Restart the listener with the same subscriber.
         send(checked=123)
         send(checks=[["untrusted", "SUCCESS"]])
         send(reviews=[["CHANGES_REQUESTED", "now"]])
         send(lastComment="comment-id")
+        send(mergeable="CONFLICTING")
         send(state="MERGED")
         send()
         calls = [c.args[0] for c in run.call_args_list if c.args[0][1] == "queue"]
-        self.assertEqual(len(calls), 5)
+        self.assertEqual(len(calls), 6)
+        self.assertIn("verify the original issue state", calls[-1][-1])
         for argv in calls:
             self.assertEqual(argv[:6], ["codex", "queue", "--thread", thread, "--resume", "--message"])
             self.assertNotIn("untrusted", argv[-1])
             self.assertIn(URL, argv[-1])
-            self.assertIn("$rolling-slots:pr-watch", argv[-1])
+            self.assertIn("$pr-pilot:pr-watch", argv[-1])
+
+    def test_review_thread_wakes(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        path = watcher["pr"]["status_path"](URL)
+        folder = path.with_suffix(".threads")
+        folder.mkdir(parents=True)
+        (folder / "00000000-0000-4000-8000-000000000111").touch()
+        data = dict(state="OPEN", headRefOid="abc", baseRefName="dev", mergeStateStatus="CLEAN",
+                    reviewDecision="", latestReviews=[], updatedAt="now", statusCheckRollup=[])
+        comment = dict(id="untrusted", updatedAt="now")
+        thread = dict(id="t1", isResolved=False, isOutdated=True, comments=dict(totalCount=1, nodes=[comment]))
+        page = dict(nodes=[thread], pageInfo=dict(hasNextPage=False))
+        wake = Mock(return_value=True)
+        sent = {}
+
+        def send(**changes):
+            live = dict(data, reviewThreads=page, **changes)
+            payload = dict(data=dict(repository=dict(pullRequest=live)))
+            with patch("subprocess.check_output", side_effect=[json.dumps(data), json.dumps(payload)]), \
+                 patch.dict(watcher["pr"]["pace"], wake=wake):
+                row = watcher["snapshot"](URL)
+                self.assertNotIn("untrusted", json.dumps(row))
+                watcher["notify"](path, URL, row, sent, pr_checks=False)
+            return wake.call_args.args[-1]
+
+        self.assertIn("Outdated", send())
+        self.assertNotIn("pr-merge", send())
+        wake.assert_called_once()
+        comment.update(id="reply", updatedAt="later")
+        self.assertIn("review-fix", send())
+        self.assertEqual(wake.call_count, 2)
+        data["mergeStateStatus"] = "BLOCKED"
+        thread["isOutdated"] = False
+        self.assertIn("Unresolved", send())
+        thread["isResolved"] = True
+        self.assertIn("incomplete", send(headRefOid="changed"))
+        data["mergeStateStatus"] = "CLEAN"
+        page["pageInfo"]["hasNextPage"] = True
+        self.assertIn("incomplete", send())
+        page["pageInfo"]["hasNextPage"] = False
+        self.assertIn("pr-merge", send())
+        self.assertIn("Scheduled merging is off", send())
+        self.assertEqual(wake.call_count, 6)
+
+    def test_minor_coderabbit_review_filter(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        bot = dict(login="coderabbitai[bot]")
+        label = "_⚠️ Potential issue_ | _🟡 Minor_\n\nRename this variable."
+        review = dict(author=bot, body="**Actionable comments posted: 2**", submittedAt="now", state="COMMENTED")
+        data = dict(state="OPEN", headRefOid="abc", reviewDecision="", updatedAt="now",
+                    statusCheckRollup=[], latestReviews=[review],
+                    comments=[dict(id="human"), dict(author=bot, body=label, id="minor")])
+        def read(*bodies, enabled=True, total=2):
+            watcher["minor_review"].cache_clear()
+            details = dict(review, comments=dict(totalCount=total, nodes=[dict(body=b) for b in bodies]))
+            payload = dict(data=dict(repository=dict(pullRequest=dict(latestReviews=dict(nodes=[details])))))
+            with patch("subprocess.check_output", side_effect=[json.dumps(data), json.dumps(payload)]) as gh:
+                row = watcher["snapshot"](URL, enabled)
+                if not enabled:
+                    self.assertEqual(gh.call_count, 1)
+                return row
+        row = read(label, "_🧹 Nitpick_")
+        self.assertEqual(row["reviews"], [])
+        self.assertEqual(row["lastComment"], "human")
+        self.assertNotIn("Rename", json.dumps(row))
+        self.assertTrue(read(label, "_⚠️ Potential issue_ | _🟠 Major_")["reviews"])
+        self.assertTrue(read(label, "unknown")["reviews"])
+        self.assertTrue(read(label, total=2)["reviews"])
+        self.assertTrue(read(label, label, enabled=False)["reviews"])
+        with patch("subprocess.check_output", side_effect=[json.dumps(data), OSError()]):
+            watcher["minor_review"].cache_clear()
+            self.assertTrue(watcher["snapshot"](URL, True)["reviews"])
+        review["author"] = dict(login="human")
+        self.assertTrue(read(label, label)["reviews"])
+        review.update(author=bot, state="CHANGES_REQUESTED")
+        self.assertTrue(read(label, label)["reviews"])
+
+    def test_pr_checks_off_preserves_review_wakes(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        path = watcher["pr"]["status_path"](URL)
+        folder = path.with_suffix(".threads")
+        folder.mkdir(parents=True)
+        thread = "00000000-0000-4000-8000-000000000111"
+        (folder / thread).touch()
+        row = dict(state="OPEN", sha="a", decision="REVIEW_REQUIRED", reviews=[])
+        sent = {}
+        wake = Mock(return_value=True)
+        with patch.dict(watcher["pr"]["pace"], wake=wake):
+            for state in ("IN_PROGRESS", "FAILURE", "SUCCESS"):
+                row["checks"] = [["ci", state]]
+                watcher["notify"](path, URL, row, sent, pr_checks=False)
+            wake.assert_not_called()
+            row["reviews"] = [["CHANGES_REQUESTED", "now"]]
+            watcher["notify"](path, URL, row, sent, pr_checks=False)
+            wake.assert_called_once()
+
+    def test_interval_uses_fixed_ticks_without_events_or_catch_up(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        path = self.home / "state.json"
+        options = dict(mode="interval", interval_seconds=10, poll_interval_seconds=1, timeout_hours=1)
+        now, checks = 0, []
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+        def snapshot(url, ignore_coderabbit_minor):
+            checks.append(now)
+            advance(15 if len(checks) == 2 else 3)
+            return dict(state="MERGED" if len(checks) == 3 else "OPEN")
+        with patch.dict(os.environ, DEVFLOW_WATCH=json.dumps(options)), \
+             patch.dict(watcher["watch"].__globals__, snapshot=snapshot), \
+             patch("time.monotonic", side_effect=lambda: now), patch("time.sleep", side_effect=advance), \
+             patch("subprocess.run") as run:
+            watcher["watch"](URL, path, Mock())
+        run.assert_not_called()
+        self.assertEqual(checks, [0, 10, 30])
+        self.assertEqual(json.loads(path.read_text())["poll"], 10)
 
     def test_background_worker_is_nonblocking_and_deduplicated(self):
         import time
@@ -176,7 +295,7 @@ fi
         with patch.dict(os.environ, PATH=str(self.home) + os.pathsep + os.environ["PATH"]):
             event = dict(session_id=thread, hook_event_name="PostToolUse", tool_name="Bash",
                          tool_input={"command": "gh pr create"}, tool_response=URL)
-            result = subprocess.run([os.environ.get("ROLLING_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
+            result = subprocess.run([os.environ.get("PR_TEST_BIN", GATE.with_name("tool-hook"))], input=json.dumps(event), text=True,
                                     env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                     timeout=2, capture_output=True, check=True)
             self.assertIn("tracking started", result.stdout)
