@@ -1,0 +1,25 @@
+# Copy to .devflow.toml in your project root. Run the DevFlow installer
+# with --doctor from that directory to check the effective settings.
+
+[dispatch]
+slots = 2  # The Codex user limit still applies.
+
+[watch]
+mode = "interval"  # Use "eager" for GitHub events.
+interval_seconds = 600
+
+# Uncomment the next line to monitor Actions failures and recoveries.
+# branches = ["main"]
+
+# Uncomment a section and its settings to enable it.
+# Route topic PRs to a specific branch.
+# [branches]
+# production = "main"
+
+# Optional: space out PR creation attempts.
+# [pull_requests]
+# min_interval_seconds = 300
+
+# Optional: report issue updates without starting a fix.
+# [issues]
+# enabled = true
