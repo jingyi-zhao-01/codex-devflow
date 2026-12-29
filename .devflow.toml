@@ -1,0 +1,27 @@
+[dispatch]
+slots = 3
+
+[pull_requests]
+max_open = 10
+max_per_hour = 6
+min_interval_seconds = 300
+
+[watch]
+mode = "eager"
+interval_seconds = 300
+branches = ["main"]
+poll_interval_seconds = 60
+timeout_hours = 24
+
+[wake]
+branch_failure = true
+branch_recovery = true
+pr_checks = true
+
+[review]
+ignore_coderabbit_minor = true
+
+[merge]
+enabled = false
+interval_seconds = 600
+max_per_batch = 2

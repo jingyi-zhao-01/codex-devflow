@@ -1,0 +1,15 @@
+{
+  "name": "pr-pilot",
+  "version": "0.5.0",
+  "description": "Track GitHub pull requests, wake Codex on blockers and advance authorized work toward merge.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "PR Pilot",
+    "shortDescription": "Background GitHub CI, review and merge follow-up",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Follow a GitHub PR through CI and review."
+    ]
+  }
+}

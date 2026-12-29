@@ -1,10 +1,16 @@
 {
   "name": "codex-rolling-slots",
-  "interface": { "displayName": "Codex Rolling Slots" },
+  "interface": { "displayName": "Jingyi’s DevFlow" },
   "plugins": [
     {
       "name": "rolling-slots",
       "source": { "source": "local", "path": "./plugins/rolling-slots" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    },
+    {
+      "name": "pr-pilot",
+      "source": { "source": "local", "path": "./plugins/pr-pilot" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Productivity"
     }

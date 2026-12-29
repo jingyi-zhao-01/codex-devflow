@@ -1,0 +1,144 @@
+"""Exercise both hook paths with private state and fake GitHub and Codex CLIs."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+
+HERE = Path(__file__).resolve().parent
+BRANCH = runpy.run_path(str(HERE / "branches.py"))
+WATCH = runpy.run_path(str(HERE / "pr-watch"))
+THREAD = "00000000-0000-4000-8000-000000000001"
+FAIL = dict(databaseId=42, workflowDatabaseId=9, attempt=1, event="push",
+            headBranch="main", conclusion="failure", updatedAt="2099-01-01T00:00:00Z")
+
+
+class BranchTests(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.home = Path(root)
+        self.config = self.home / ".devflow.toml"
+        self.enterContext(patch.dict(os.environ, HOME=root, CODEX_HOME=root, PLUGIN_DATA=root,
+                                     PLUGIN_ROOT=str(HERE.parents[2]), GH_REPO="example/test",
+                                     PATH=root + os.pathsep + os.environ["PATH"]))
+
+    def test_settings(self):
+        settings = BRANCH["pace"]["settings"]
+        self.assertNotIn("branches", settings(self.home)["watch"])
+        for value in ['"main"', '[false]', '[""]', '["../main"]', '["bad name"]', '["[abc]"]']:
+            self.config.write_text("[watch]\nbranches=" + value)
+            with self.assertRaisesRegex(ValueError, "watch.branches"):
+                settings(self.home)
+        self.config.write_text('[watch]\nbranches=["main","release/*"]')
+        matches = BRANCH["pace"]["matches"]
+        patterns = settings(self.home)["watch"]["branches"]
+        self.assertTrue(matches("release/v1", patterns))
+        self.assertFalse(matches("Main", patterns))
+        self.assertFalse(matches("main", []))
+
+    def test_only_new_failures_and_recovery(self):
+        latest = {}
+        def changes(*runs):
+            return BRANCH["changes"](runs, ["main"], 100, latest)
+        self.assertFalse(changes(dict(FAIL, event="pull_request_target"), dict(FAIL, headBranch="dev"),
+                                 dict(FAIL, updatedAt="1970-01-01T00:00:10Z"), dict(FAIL, event="merge_group")))
+        self.assertEqual(changes(FAIL, FAIL), [("failure", 42, 1)])
+        self.assertEqual(changes(dict(FAIL, attempt=2)), [("failure", 42, 2)])
+        success = dict(FAIL, conclusion="success")
+        self.assertFalse(changes(dict(success, databaseId=41), dict(success, workflowDatabaseId=10)))
+        self.assertEqual(changes(dict(success, attempt=3)), [("recovery", 42, 3)])
+        self.assertFalse(changes(FAIL, dict(success, databaseId=43)))
+
+    @patch("subprocess.Popen")
+    @patch("shutil.which", return_value="gh")
+    def test_pr_subscriptions_are_independent(self, *_):
+        pr = WATCH["pr"]
+        url = "https://github.com/example/test/pull/1"
+        path = pr["status_path"](url)
+        other = THREAD[:-1] + "2"
+        for thread, base in [(THREAD, "main"), (other, "dev")]:
+            self.config.write_text(f'[watch]\npr_base_branches=["{base}"]\npr_head_branches=["feature/*"]')
+            pr["main"](dict(session_id=thread, cwd=str(self.home), hook_event_name="PostToolUse",
+                            tool_name="Bash", tool_input={"command": "gh pr create"}, tool_response=url))
+        row = dict(state="OPEN", sha="abc", reviews=[], decision="", checks=[("unit", "FAILURE")],
+                   base="main", head="feature/x", checked=time.time())
+        path.write_text(json.dumps(row))
+        with patch.dict(pr["pace"], wake=lambda *args: True):
+            sent = {}
+            WATCH["notify"](path, url, row, sent)
+            self.assertEqual(list(sent), [THREAD])
+        self.assertFalse(pr["selected"](path, THREAD, dict(row, head="fix/x")))
+        for thread in (THREAD, other):
+            result = pr["main"](dict(session_id=thread, cwd=str(self.home), hook_event_name="UserPromptSubmit"))
+            self.assertEqual(bool(result), thread == THREAD)
+
+    def test_branch_wake_switches(self):
+        watch = BRANCH["watch"]
+        for failure, recovery, expected in [(True, False, "failure"), (False, True, "recovery"), (False, False, None)]:
+            self.config.write_text(f"[watch]\nbranches=['main']\n[wake]\nbranch_failure={str(failure).lower()}"
+                                   f"\nbranch_recovery={str(recovery).lower()}")
+            def fetch(*_):
+                self.config.write_text("[watch]\nbranches=[]")
+                return [FAIL, dict(FAIL, databaseId=43, conclusion="success")]
+            with patch.dict(watch.__globals__, fetch=fetch), patch("time.sleep"), \
+                 patch.dict(BRANCH["pace"], wake=lambda _, msg: messages.append(msg)):
+                messages = []
+                watch(self.home, "example/test", THREAD, self.home / "status.json")
+            for kind in ("failure", "recovery"):
+                self.assertEqual(str(messages).count(kind + " https://"), int(expected == kind))
+
+    def test_failure_retry_and_recovery(self):
+        nested = self.home / "src"
+        nested.mkdir()
+        gh = """
+echo "$*" >> "$HOME/queries"
+if test -s "$HOME/notices"; then cat "$HOME/recovered"; else cat "$HOME/runs"; fi
+"""
+        codex = """
+test "$1" = queue || exit 0
+if ! test -e "$HOME/retry"; then echo "$*" > "$HOME/retry"; exit 1; fi
+echo "$*" >> "$HOME/notices"
+"""
+        for name, script in [("gh", gh), ("codex", codex)]:
+            cli = self.home / name
+            cli.write_text("#!/bin/sh\n" + script)
+            cli.chmod(0o700)
+        (self.home / "runs").write_text(json.dumps([FAIL, FAIL, dict(FAIL, headBranch="other")]))
+        (self.home / "recovered").write_text(json.dumps([dict(FAIL, conclusion="success", attempt=2)]))
+        def hook(**extra):
+            event = dict(session_id=THREAD, cwd=str(nested), hook_event_name="UserPromptSubmit", **extra)
+            return subprocess.run([os.environ.get("PR_TEST_BIN", HERE / "tool-hook")], input=json.dumps(event),
+                                  text=True, capture_output=True, check=True, timeout=5).stdout
+        self.config.write_text('[watch]\nbranches=["main"]\npoll_interval_seconds=1')
+        self.assertFalse(hook(agent_id="worker"))
+        self.assertIn("started", hook())
+        self.assertFalse(hook())
+        notices = self.home / "notices"
+        for _ in range(250):
+            if notices.exists() and len(notices.read_text().splitlines()) >= 2:
+                break
+            time.sleep(.03)
+        self.config.write_text('[watch]\nbranches=[]')
+        self.assertIn("--branch main", (self.home / "queries").read_text())
+        failure, recovery = notices.read_text().splitlines()
+        self.assertEqual(failure, (self.home / "retry").read_text().strip())
+        for msg, kind, attempt in [(failure, "failure", 1), (recovery, "recovery", 2)]:
+            self.assertTrue(msg.startswith(f"queue --thread {THREAD} --resume --message "))
+            self.assertIn(f"{kind} https://github.com/example/test/actions/runs/42/attempts/{attempt}", msg)
+            self.assertEqual(msg.count("https://"), 1)
+            self.assertIn("$pr-pilot:ci-fix", msg)
+        lock = next((self.home / ".local/state/codex-rolling-slots/branches").glob("*.lock"))
+        with lock.open() as fd:
+            for _ in range(100):
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return
+                except BlockingIOError:
+                    time.sleep(.03)
+            self.fail("Disabled branch listener did not exit")
