@@ -141,6 +141,19 @@ class PaceTests(unittest.TestCase):
         options = json.loads(spawn.call_args.kwargs["env"]["DEVFLOW_WATCH"])
         self.assertEqual(options, dict(mode="interval", interval_seconds=90, poll_interval_seconds=7, timeout_hours=2, merge=True, pr_checks=False, ignore_coderabbit_minor=True))
 
+    def test_merge_url_after_flags_shares_target_quota(self):
+        self.file.write_text("[merge]\nenabled=true\nmax_per_batch=1\ninterval_seconds=60")
+        url = "https://github.com/Other/Target/pull/42"
+        flags = "--squash --match-head-commit " + "a"*40
+        merge = MCP.replace("create", "merge")
+        with patch.dict(os.environ, GH_REPO=REPO):
+            self.assertIsNone(self.pre(f"gh pr merge {flags} {url}"))
+            self.assertIn("throttled", self.pre(tool=merge, repository_full_name="other/target",
+                                                expected_head_sha="b"*40))
+            self.assertIn("throttled", self.pre(f"gh pr merge {flags} -- {url}"))
+            self.assertIsNone(self.pre(f"gh pr merge {flags} --body {url} 7"))
+            self.assertIn("throttled", self.pre(tool=merge, expected_head_sha="c"*40))
+
     def test_merge_batch_requires_pin_and_opt_in(self):
         self.file.write_text("[merge]\nenabled=false")
         self.assertIsNone(self.pre("gh pr merge 1"))

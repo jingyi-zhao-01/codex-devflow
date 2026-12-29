@@ -218,6 +218,14 @@ def write_options(flags):
     values = {}
     args = iter(flags[2:])
     for token in args:
+        if flags[1] == "merge" and (token == "--" or not token.startswith("-")):
+            target = next(args, "") if token == "--" else token
+            match = URL.fullmatch(re.split(r"[?#]", target, 1)[0].rstrip("/"))
+            if match:
+                values["pr_repo"] = match[1]
+            if token == "--":
+                break
+            continue
         if token == "--":
             break
         # gh accepts grouped create flags such as -dfBdev.
@@ -295,7 +303,10 @@ def throttle(event, tool, args):
         sha = options.get("--match-head-commit")
         if not re.fullmatch("[a-fA-F0-9]{40}", sha or "") or "--admin" in options:
             raise ValueError("Use pr-merge with a reviewed, pinned head and no admin bypass")
-    repo = pace["repository"](cwd, args.get("repository_full_name"), words)
+    if "pr_repo" in options:
+        repo = pace["repository"](cwd, options["pr_repo"], [])
+    else:
+        repo = pace["repository"](cwd, args.get("repository_full_name"), words)
     pace["admit"](event, action, repo, policy)
 
 

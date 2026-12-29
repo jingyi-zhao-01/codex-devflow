@@ -200,7 +200,8 @@ class AsyncPRTests(unittest.TestCase):
                     comments=[dict(id="human"), dict(author=bot, body=label, id="minor")])
         def read(*bodies, enabled=True, total=2):
             watcher["minor_review"].cache_clear()
-            details = dict(review, comments=dict(totalCount=total, nodes=[dict(body=b) for b in bodies]))
+            nodes = [dict(id=str(i), updatedAt="now", body=b) for i, b in enumerate(bodies)]
+            details = dict(review, comments=dict(totalCount=total, nodes=nodes))
             payload = dict(data=dict(repository=dict(pullRequest=dict(latestReviews=dict(nodes=[details])))))
             with patch("subprocess.check_output", side_effect=[json.dumps(data), json.dumps(payload)]) as gh:
                 row = watcher["snapshot"](URL, enabled)
@@ -222,6 +223,47 @@ class AsyncPRTests(unittest.TestCase):
         self.assertTrue(read(label, label)["reviews"])
         review.update(author=bot, state="CHANGES_REQUESTED")
         self.assertTrue(read(label, label)["reviews"])
+
+    def test_minor_inline_threads_do_not_wake_or_bypass_preflight(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        review = dict(author=dict(login="coderabbitai"), submittedAt="now", state="COMMENTED")
+        data = dict(state="OPEN", headRefOid="abc", baseRefName="main", updatedAt="now",
+                    reviewDecision=None, statusCheckRollup=[], latestReviews=[], isDraft=False)
+        comment = dict(id="inline", updatedAt="now")
+        thread = dict(id="thread", isResolved=False, isOutdated=False,
+                      comments=dict(totalCount=1, nodes=[comment]))
+        page = dict(nodes=[], pageInfo=dict(hasNextPage=False))
+
+        def read(threads, body="🟡 Minor", enabled=True):
+            live = dict(data, labels=page, reviewThreads=dict(page, nodes=threads))
+            calls = [json.dumps(data)]
+            if enabled and data["latestReviews"]:
+                details = dict(review, comments=dict(totalCount=1, nodes=[dict(comment, body=body)]))
+                payload = dict(latestReviews=dict(nodes=[details]))
+                calls.append(json.dumps(dict(data=dict(repository=dict(pullRequest=payload)))))
+            calls.append(json.dumps(dict(data=dict(repository=dict(pullRequest=live)))))
+            with patch("subprocess.check_output", side_effect=calls):
+                return watcher["signal"](watcher["snapshot"](URL, enabled), True)
+
+        for status in ("CLEAN", "BLOCKED"):
+            data.update(mergeStateStatus=status, latestReviews=[])
+            baseline = read([])
+            data.update(latestReviews=[review], updatedAt=status)
+            comment["updatedAt"] = status
+            self.assertEqual(read([thread]), baseline)
+            data["updatedAt"] = comment["updatedAt"] = status + "-edit"
+            self.assertEqual(read([thread], "🧹 Nitpick"), baseline)
+            self.assertNotEqual(read([thread], enabled=False), baseline)
+            human = dict(id="human", updatedAt="now")
+            for count in (1, 2):
+                other = dict(thread, comments=dict(totalCount=count, nodes=[human]))
+                self.assertNotEqual(read([other]), baseline)
+            edited = dict(thread, comments=dict(totalCount=1, nodes=[dict(comment, updatedAt="newer")]))
+            self.assertNotEqual(read([edited]), baseline)
+            data["updatedAt"] = comment["updatedAt"] = status + "-major"
+            self.assertNotEqual(read([thread], "🟠 Major"), baseline)
+            live = dict(data, labels=page, reviewThreads=dict(page, nodes=[thread]))
+            self.assertIn("Unresolved", watcher["ready"]["check"](live, "main", "abc"))
 
     def test_pr_checks_off_preserves_review_wakes(self):
         watcher = runpy.run_path(str(PR / "pr-watch"))

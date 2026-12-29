@@ -105,8 +105,6 @@ def repository(cwd, explicit, words):
             repo = word.split("=", 1)[1]
         elif word.startswith("-R") and len(word) > 2:
             repo = word[2:]
-        elif index and words[index - 1] == "merge" and word.startswith("https://github.com/") and "/pull/" in word:
-            repo = word.split("/pull/")[0]
     if repo is None:
         repo = os.environ.get("GH_REPO") or sp.check_output(
             ["git", "remote", "get-url", "origin"], cwd=cwd, text=True, timeout=1).strip()

@@ -25,7 +25,7 @@ REVIEW_QUERY = """query($owner:String!, $repo:String!, $number:Int!) {
     pullRequest(number:$number) {
       latestReviews(first:100) { nodes {
         author { login } submittedAt state
-        comments(first:100) { totalCount nodes { body } }
+        comments(first:100) { totalCount nodes { id updatedAt body } }
       } }
     }
   }
@@ -49,25 +49,26 @@ def minor(body):
 
 @lru_cache(maxsize=1)
 def minor_review(url, submitted, updated, summary_count, labeled):
-    # gh pr view omits inline findings. Cache only the decision until the PR changes.
+    # Cache only confirmed comment versions, never review text.
     slug, number = pr["URL"].fullmatch(url).groups()
     owner, repo = slug.split("/")
     data = json.loads(sp.check_output(["gh", "api", "--hostname", "github.com", "graphql",
                       "-f", "query=" + REVIEW_QUERY, "-f", "owner=" + owner, "-f", "repo=" + repo,
                       "-F", "number=" + number], timeout=5))
     if data.get("errors"):
-        return False
+        return None
     for review in data["data"]["repository"]["pullRequest"]["latestReviews"]["nodes"]:
         if coderabbit(review) and review["submittedAt"] == submitted and review["state"] == "COMMENTED":
             comments = review["comments"]
             nodes = comments["nodes"]
-            return ((bool(nodes) or labeled) and len(nodes) == comments["totalCount"]
+            if ((nodes or labeled) and len(nodes) == comments["totalCount"]
                     and summary_count in (None, len(nodes))
-                    and all(minor(c["body"]) for c in nodes))
-    return False
+                    and all(minor(c["body"]) for c in nodes)):
+                return frozenset((c["id"], c["updatedAt"]) for c in nodes)
+    return None
 
 
-def ignore_review(url, review, updated):
+def ignore_review(url, review, updated, ignored):
     if not coderabbit(review) or review["state"] != "COMMENTED" or not review.get("submittedAt"):
         return False
     body = (review.get("body") or "").strip()
@@ -84,27 +85,37 @@ def ignore_review(url, review, updated):
         return False
     try:
         count = int(summary[1]) if summary else None
-        return minor_review(url, review["submittedAt"], updated, count, labeled)
+        versions = minor_review(url, review["submittedAt"], updated, count, labeled)
+        if versions is not None:
+            ignored.update(versions)
+            return True
     except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError):
         pass
     return False
 
 
-def review_threads(url, data):
+def review_threads(url, data, ignored):
     if data["state"] != "OPEN" or data.get("mergeStateStatus") not in ("CLEAN", "BLOCKED"):
         return None
     try:
         live = ready["fetch"](url, timeout=5)
         if any(live[key] != data[key] for key in ("state", "headRefOid", "baseRefName")):
             return dict(incomplete=True)
-        threads = ready["unresolved"](live["reviewThreads"])
-        if not threads:
+        versions = []
+        for thread in ready["unresolved"](live["reviewThreads"]):
+            comments = thread["comments"]
+            # Replies always count, even on a minor finding.
+            if ignored and comments["totalCount"] == 1:
+                last = comments["nodes"][0]
+                if (last["id"], last["updatedAt"]) in ignored:
+                    continue
+            versions.append((thread["id"], thread["isOutdated"], comments))
+        if not versions:
             return {}
         # Include replies and edits without retaining GitHub text or identifiers.
-        versions = sorted((t["id"], t["isOutdated"], t["comments"]) for t in threads)
-        digest = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
-        outdated = sum(t["isOutdated"] is True for t in threads)
-        return dict(active=len(threads) - outdated, outdated=outdated, digest=digest)
+        digest = hashlib.sha256(json.dumps(sorted(versions), sort_keys=True).encode()).hexdigest()
+        outdated = sum(old is True for _, old, _ in versions)
+        return dict(active=len(versions) - outdated, outdated=outdated, digest=digest)
     except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError):
         return dict(incomplete=True)
 
@@ -113,11 +124,12 @@ def snapshot(url, ignore_coderabbit_minor=False):
     data = json.loads(sp.check_output(["gh", "pr", "view", url, "--json", FIELDS], timeout=30))
     comments = reversed(data.get("comments", []))
     reviews = data["latestReviews"]
+    ignored = set()
     if ignore_coderabbit_minor:
         comments = (c for c in comments if not (coderabbit(c) and minor(c.get("body") or "")))
-        reviews = [r for r in reviews if not ignore_review(url, r, data["updatedAt"])]
+        reviews = [r for r in reviews if not ignore_review(url, r, data["updatedAt"], ignored)]
     return dict(url=url, state=data["state"], sha=data["headRefOid"], updated=data["updatedAt"],
-                ignoreCoderabbitMinor=ignore_coderabbit_minor, reviewThreads=review_threads(url, data),
+                ignoreCoderabbitMinor=ignore_coderabbit_minor, reviewThreads=review_threads(url, data, ignored),
                 base=data.get("baseRefName"), head=data.get("headRefName"),
                 draft=data.get("isDraft"), mergeable=data.get("mergeable"), mergeStatus=data.get("mergeStateStatus"),
                 lastComment=next((c["id"] for c in comments), None),
