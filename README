@@ -1,15 +1,22 @@
-Rolling Slots for Codex
-=======================
+Jingyi’s DevFlow
+================
 
-Rolling Slots is a Codex plugin that gives each idle worker the next
-available task. It follows GitHub pull requests in the background so that
-workers can keep coding while checks and reviews are pending.
+DevFlow is Jingyi’s workflow for parallel development and pull request
+follow-up in Codex. The Rolling Slots plugin provides both in v0.4.
+
+* Rolling Slots gives the next ready task to the first free worker.
+* PR Watch follows GitHub checks and reviews in the background and can
+  wake the original Codex session when a pull request needs attention.
+
+A PR waiting for CI uses no worker slot. With your permission, Codex
+can investigate a failure, test a fix and push it to the PR branch
+while other workers continue their tasks.
 
 Quick Start
 -----------
 
 * Get the latest release
-  https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest
+  https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
 * Install from a checkout or unpacked release with ./install
 * Review the plugin in /hooks and start a new Codex session
 * Check the installation with ./install --check
@@ -18,7 +25,7 @@ Essential Documentation
 -----------------------
 
 * Installation, configuration and examples in Chinese
-  https://github.com/jingyi-zhao-01/codex-rolling-slots/blob/main/GUIDE.md
+  https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md
 * Instructions for coding agents in AGENTS.md
 * Worker dispatch in plugins/rolling-slots/skills/rolling-slots/SKILL.md
 * Pull request tracking in plugins/rolling-slots/skills/pr-watch/SKILL.md
@@ -30,9 +37,9 @@ Who Are You?
 Using Codex
 -----------
 
-You need Python 3.11 or later, GitHub CLI signed in to github.com, and
-a Codex CLI with plugins, hooks and support for codex queue --resume.
-The Linux x86_64 release includes the Rust executable.
+Use a POSIX system with Python 3.11 or later, GitHub CLI signed in to
+github.com, and a Codex CLI with plugins, hooks and support for
+codex queue --resume. Linux x86_64 releases include the Rust executable.
 
 To try rolling dispatch, open this repository in Codex and ask it to
 check four independent parts of the project.
@@ -55,12 +62,19 @@ Replace the example URL with the pull request you want to follow.
     $rolling-slots:pr-watch Follow https://github.com/OWNER/REPO/pull/123
     and tell me if a check fails or a reviewer requests changes.
 
+To let Codex work toward a merge, specify what it may change.
+
+    $rolling-slots:pr-watch Follow https://github.com/OWNER/REPO/pull/123
+    until it is ready to merge. Verify failures against the latest commit.
+    Fix confirmed problems, run tests and push only to this PR branch.
+    Leave comments, approvals and the merge to me.
+
 The listener reads GitHub events and can wake the original Codex session.
 A wake-up can consume model quota. The listener does not post comments,
 push commits or merge pull requests.
 
-Developing Rolling Slots
-------------------------
+Developing DevFlow
+------------------
 
 The Rust scheduler lives in native/src/schedule.rs. The Python fallback
 shares its queue and file locks. See GUIDE.md for the test commands.
@@ -75,9 +89,9 @@ refill with queues of 20 and 1,000 tasks. The report gives the median
 and 95th percentile. It excludes model inference and GitHub wait time.
 
 * CI runs and benchmark summaries
-  https://github.com/jingyi-zhao-01/codex-rolling-slots/actions
+  https://github.com/jingyi-zhao-01/codex-devflow/actions
 * Latest release measurements
-  https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest/download/benchmark.json
+  https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json
 
 
 References
