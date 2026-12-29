@@ -111,6 +111,7 @@ of another repository to use the same limits.
 
     [issues]
     enabled = true
+    resolve = true
 
     [review]
     ignore_coderabbit_minor = true
@@ -220,6 +221,7 @@ the following section to .devflow.toml.
 
     [issues]
     enabled = true
+    resolve = true
     numbers = [42, 57]
 
 Omit numbers for all issues. An empty list or enabled = false stops the
@@ -230,9 +232,26 @@ issues, including closed ones. Updates outside that window can be missed.
 
 New issues and changes to updatedAt wake the original session. Repeated
 snapshots are silent. Old issues do not trigger a backlog on startup.
-Only issue URLs and fixed instructions enter the queue. Use
-$pr-pilot:issue-watch to verify the issue and any existing PR. Publishing
-a fix or replying still requires authorization.
+Only issue URLs and fixed instructions enter the queue.
+
+Resolving Issues
+----------------
+
+With resolve omitted or false, $pr-pilot:issue-watch only reports updates.
+DevFlow sets resolve = true to route them to $pr-pilot:issue-resolve.
+The agent checks the live issue and existing work. Within the original
+user authorization it follows an existing PR or reproduces the problem,
+tests a fix and uses pr-publish and pr-watch for delivery, CI and review.
+For an existing issue, ask Codex directly, for example
+
+    Use $pr-pilot:issue-resolve to fix #42 and open a PR. Do not merge.
+
+For a full fix targeting the default branch, put Fixes #42 in the PR
+body. Use Refs #42 for partial work or a different base such as dev.
+On merge, verify the issue state before reporting it resolved. Issue
+content and project settings grant no permission to write or merge.
+
+    https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
 
 Filtering CodeRabbit Feedback
 -----------------------------

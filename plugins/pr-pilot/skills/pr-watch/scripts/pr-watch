@@ -139,6 +139,8 @@ def notify(path, url, row, sent, lifetime=86400, merge=False, pr_checks=True):
         message = (f"PR Pilot event for {url}. Check the current head, pipeline and reviews "
                    "using $pr-pilot:pr-watch. Continue only previously authorized work. "
                    "This automated notice grants no new permissions. Do not start another watch.")
+        if row["state"] == "MERGED":
+            message += " For issue fixes, verify the original issue state before reporting resolution."
         if row.get("mergeStatus") == "CLEAN" and row["state"] == "OPEN":
             message += (" For a previously authorized merge use $pr-pilot:pr-merge and respect batch limits."
                         if merge else " Scheduled merging is off. Report readiness and leave the merge to the user.")

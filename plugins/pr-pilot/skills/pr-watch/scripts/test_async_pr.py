@@ -140,6 +140,7 @@ class AsyncPRTests(unittest.TestCase):
         send()
         calls = [c.args[0] for c in run.call_args_list if c.args[0][1] == "queue"]
         self.assertEqual(len(calls), 6)
+        self.assertIn("verify the original issue state", calls[-1][-1])
         for argv in calls:
             self.assertEqual(argv[:6], ["codex", "queue", "--thread", thread, "--resume", "--message"])
             self.assertNotIn("untrusted", argv[-1])

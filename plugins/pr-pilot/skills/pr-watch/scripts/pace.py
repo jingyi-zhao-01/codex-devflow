@@ -35,7 +35,7 @@ def settings(cwd=None):
             break
     defaults = {
         "watch": {"mode": "eager", "interval_seconds": 300, "poll_interval_seconds": 60, "timeout_hours": 24},
-        "issues": {"enabled": False, "numbers": None},
+        "issues": {"enabled": False, "resolve": False, "numbers": None},
         "review": {"ignore_coderabbit_minor": False},
         "wake": {"branch_failure": True, "branch_recovery": True, "pr_checks": True},
         "pull_requests": {"max_open": None, "max_per_hour": None, "min_interval_seconds": None},

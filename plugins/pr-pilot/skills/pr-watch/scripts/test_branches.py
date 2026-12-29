@@ -155,7 +155,7 @@ echo "$*" >> "$HOME/notices"
     def test_issue_settings_and_deduplication(self):
         settings = BRANCH["pace"]["settings"]
         self.assertFalse(settings(self.home)["issues"]["enabled"])
-        for value in ("enabled=1", "numbers=3", "numbers=[0]", "numbers=[true]", "typo=true"):
+        for value in ("enabled=1", "resolve=1", "numbers=3", "numbers=[0]", "numbers=[true]", "typo=true"):
             self.config.write_text("[issues]\n" + value)
             with self.assertRaises(ValueError):
                 settings(self.home)
@@ -170,6 +170,22 @@ echo "$*" >> "$HOME/notices"
             self.assertEqual(changes("example/test", None, 100, latest), [])
         with patch("subprocess.check_output", return_value=json.dumps([dict(item, updatedAt="2099-01-02T00:00:00Z")])):
             self.assertEqual(changes("example/test", None, 100, latest), [7])
+
+    def test_issue_resolution_wake(self):
+        self.config.write_text("[issues]\nenabled=true\nresolve=true")
+        watch = BRANCH["watch"]
+        def fetch(*_):
+            self.config.write_text("[issues]\nenabled=false")
+            return [7, 7]
+        with patch.dict(watch.__globals__, issue_changes=fetch), patch("time.sleep"), \
+             patch.dict(BRANCH["pace"], wake=lambda thread, msg: messages.append((thread, msg))):
+            messages = []
+            watch(self.home, "example/test", THREAD, self.home / "status.json", "issues")
+        [(thread, message)] = messages
+        self.assertEqual(thread, THREAD)
+        self.assertEqual(message.count("https://github.com/example/test/issues/7"), 1)
+        self.assertIn("$pr-pilot:issue-resolve", message)
+        self.assertIn("no permission", message)
 
     def test_issue_listener(self):
         self.config.write_text("[watch]\npoll_interval_seconds=1\n[issues]\nenabled=true\nnumbers=[7]")

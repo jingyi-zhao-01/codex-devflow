@@ -9,7 +9,8 @@
     "shortDescription": "Background GitHub issue, CI, review and merge follow-up",
     "category": "Productivity",
     "defaultPrompt": [
-      "Follow a GitHub PR through CI and review."
+      "Follow a GitHub PR through CI and review.",
+      "Resolve a GitHub issue with a tested pull request and verify closure."
     ]
   }
 }

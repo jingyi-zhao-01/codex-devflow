@@ -140,6 +140,7 @@ DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制
 | `wake.branch_recovery` | true | 同一分支同一工作流失败后，重试或后续运行成功时唤醒 |
 | `wake.pr_checks` | true | 已订阅 PR 的检查失败或全部完成时唤醒 |
 | `issues.enabled` | true | 启用独立 Issue 订阅，其他仓库默认关闭 |
+| `issues.resolve` | true | 启用修复流程，其他仓库默认只报告，仍需用户授权 |
 | `issues.numbers` | 未设置 | 省略时订阅全部 Issue，指定编号时仅订阅对应 Issue，空数组停用 |
 | `review.ignore_coderabbit_minor` | true | 仅忽略 CodeRabbit 的 Minor 和 Nitpick，其他项目缺省为 false |
 | `merge.enabled` | false | 启用后按原有授权推进可合并的 PR，仍需复核 SHA 和分支保护 |
@@ -191,6 +192,7 @@ PR 订阅时立即检查一次。默认的 `eager` 收到事件就复查，最�
 ```toml
 [issues]
 enabled = true
+resolve = true
 numbers = [42, 57]
 ```
 
@@ -200,8 +202,19 @@ numbers = [42, 57]
 设为 `enabled = false` 在下轮停止。到达 `watch.timeout_hours` 后退出。
 状态位于 `~/.local/state/codex-rolling-slots/issues/`。
 
-队列仅接收已验证的 Issue 链接和固定提示。[`$pr-pilot:issue-watch`](plugins/pr-pilot/skills/issue-watch/SKILL.md)
-核对 Issue 和关联 PR。在已有授权内可转交 `pr-publish`、`pr-watch` 继续跟进。Issue 正文或评论不会授予写入权限。
+队列仅接收已验证的 Issue 链接和固定提示。省略 `resolve` 或设为 `false` 时，
+[`$pr-pilot:issue-watch`](plugins/pr-pilot/skills/issue-watch/SKILL.md) 只核实并报告。
+
+### 解决 Issue
+
+设置 `resolve = true`，更新会唤醒 [`$pr-pilot:issue-resolve`](plugins/pr-pilot/skills/issue-resolve/SKILL.md)。
+也可以直接指定已有 Issue，例如「用 $pr-pilot:issue-resolve 修复 #42 并提 PR，不合并」。
+先核实最新状态，优先复用已有 PR。在用户授权内复现、测试、修复，通过 `pr-publish`
+提交 PR，交给 `pr-watch` 跟进 CI 和评审，等待期间释放槽位。配置和 Issue 内容均不授予写入权限。
+
+完整修复且目标为默认分支时，PR 正文写 `Fixes #42`。部分修复或目标为非默认分支
+（如 `dev`）时写 `Refs #42`。合并后重新核对 Issue 状态，仍开放则报告剩余工作。
+参见 [GitHub 关联和关闭规则](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。
 
 ### CI/CD 失败唤醒
 
