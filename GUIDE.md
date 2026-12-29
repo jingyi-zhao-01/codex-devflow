@@ -117,6 +117,26 @@ max_concurrent_threads_per_session = 6
 新建、复用和补位时都检查容量。下调上限后，已有任务自然收尾，占用降到上限以下才继续补位。
 修改后请开新会话。项目和运行环境规定的更低上限仍然有效。
 
+### PR 目标分支
+
+```toml
+[branches]
+development = "dev"
+production = "main"
+```
+
+这两个名称必须不同，按字面匹配。其他项目可省略整个节，保留原流程。
+`watch.branches` 只选择监听范围。用 `./install pr-pilot --doctor` 查看当前策略。
+
+- 开发 PR 显式指定 `--base dev`。远端缺少目标时停止，禁止回退到默认分支。
+- 发布需单独授权，使用同仓库的 `--head dev --base main`。合并仍需明确授权。
+- 本地钩子在限流前检查直接调用的 `gh pr create`、`new`、`edit` 和支持的连接器。
+  修改已有 PR 的目标时只允许改投开发分支。合并预检再从 GitHub 核实来源和目标。
+  取消自动合并不占用合并额度。
+- 本地钩子不覆盖任意脚本、原始 API 和网页。DevFlow 在 GitHub 上要求
+  `main` 通过 `route-to-main` 和 `ci`。修改分支名时同步工作流和保护规则。
+  复制 TOML 不会自动修改 GitHub 的仓库设置。
+
 ### 按项目设置 PR 节奏
 
 DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制到其他项目即可复用。
@@ -131,7 +151,7 @@ DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制
 | `pull_requests.min_interval_seconds` | 300 | 两次新建至少间隔 5 分钟，0 关闭间隔限制 |
 | `watch.mode` | `"eager"` | PR 事件触发，改成 `"interval"` 后按固定间隔检查 |
 | `watch.interval_seconds` | 300 | 仅用于 PR 的 `interval` 模式 |
-| `watch.branches` | `["main"]` | 独立 GitHub Actions 分支，省略或设为 `[]` 时关闭 |
+| `watch.branches` | `["dev", "main"]` | 独立 GitHub Actions 分支，省略或设为 `[]` 时关闭 |
 | `watch.pr_base_branches` | 未设置 | 按 PR 目标分支筛选通知 |
 | `watch.pr_head_branches` | 未设置 | 按 PR 来源分支筛选通知 |
 | `watch.poll_interval_seconds` | 60 | 分支轮询、容量复查和 PR 事件不可用时的复查间隔 |
@@ -347,9 +367,9 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 获准推送后只推工作分支，核对远端分支、PR 的目标分支、提交 SHA 和
 [Issue 关联](#pr-与-issue-的关联和关闭)，再交给 PR Pilot 监听。
 仅本地提交时明确说明尚未推送。DevFlow 的 [main 保护规则](.github/main.ruleset.json)
-只允许通过 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
+只允许从同仓库的 `dev` 通过发布 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
 
-PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
+PR 以及 `dev` 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 发布前的 `Verify CI failure wake-up in the release bundle` 步骤用打包后的插件、模拟 GitHub 事件和本地假队列，
 验证原会话唤醒、重复失败去重、队列拒收后重试、恢复和开关。检查失败会阻止发布，不会向真实会话发消息。
 `main` 通过检查后，

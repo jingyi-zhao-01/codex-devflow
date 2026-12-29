@@ -18,6 +18,7 @@ import time
 
 WATCH = Path(__file__).with_name("pr-watch")
 pace = runpy.run_path(str(WATCH.with_name("pace.py")))
+UPDATE = {"mcp__codex_apps__github_update_pull_request", "mcp__github__update_pull_request"}
 MERGE = {"mcp__codex_apps__github_merge_pull_request", "mcp__github__merge_pull_request"}
 SHELL = {"Bash", "shell", "shell_command", "exec_command", "functions.exec_command"}
 CREATE = {"mcp__codex_apps__github_create_pull_request", "mcp__github__create_pull_request"}
@@ -62,6 +63,8 @@ def gh_args(words):
         args = args[2:]
     elif args and args[0].startswith(("--repo=", "-R")):
         args = args[1:]
+    if args[:2] == ["pr", "new"]:
+        return ["pr", "create", *args[2:]]
     return args
 
 
@@ -210,32 +213,87 @@ def project_dir(event, args):
     return cwd
 
 
-def throttle(event, tool, args):
-    writes = []
-    if tool in CREATE | MERGE:
-        writes.append(("create" if tool in CREATE else "merge", []))
+def write_options(flags):
+    # Skip option values even if a title or body looks like a routing flag.
+    values = {}
+    args = iter(flags[2:])
+    for token in args:
+        if token == "--":
+            break
+        # gh accepts grouped create flags such as -dfBdev.
+        if flags[1] == "create":
+            token = re.sub(r"^-[defw]+(?=[a-zA-Z])", "-", token)
+        name, sep, value = token.partition("=")
+        if name.startswith(("-B", "-H")):
+            value = token[2:].removeprefix("=") if len(token) > 2 else next(args, "")
+            name = "--base" if name[1] == "B" else "--head"
+        elif not sep and name in {
+            "--base", "--head", "--match-head-commit", "--repo", "-R", "--body", "-b",
+            "--body-file", "-F", "--title", "-t", "--subject", "--author-email", "-A",
+            "--assignee", "-a", "--attach", "--label", "-l", "--project", "-p",
+            "--reviewer", "-r", "--template", "-T", "--recover", "--milestone", "-m",
+            "--add-label", "--remove-label", "--add-assignee", "--remove-assignee",
+            "--add-reviewer", "--remove-reviewer", "--add-project", "--remove-project",
+        } and not (flags[1] == "merge" and name in {"-m", "-r"}):
+            value = next(args, "")
+        elif not sep:
+            value = "true"
+        if name.startswith("-"):
+            values[name] = value
+    return values
+
+
+def write_request(tool, args):
+    if tool in CREATE | MERGE | UPDATE:
+        if tool in MERGE:
+            yield "merge", [], {"--match-head-commit": args.get("expected_head_sha")}
+        else:
+            options = {}
+            for key in ("base", "head"):
+                for field in (key, key + "_branch"):
+                    if args.get(field) is not None:
+                        if "--" + key in options and options["--" + key] != args[field]:
+                            raise ValueError(f"Conflicting {key} branches")
+                        options["--" + key] = args[field]
+            if tool in CREATE or "--base" in options:
+                yield "create" if tool in CREATE else "edit", [], options
     elif tool in SHELL:
         for words in commands(args):
             flags = gh_args(words)
-            if flags[:2] in (["pr", "create"], ["pr", "merge"]) and not {
-                    "--help", "-h", "--dry-run", "--web"}.intersection(flags):
-                writes.append((flags[1], words))
+            if len(flags) < 2 or flags[0] != "pr" or flags[1] not in ("create", "merge", "edit"):
+                continue
+            options = write_options(flags)
+            if any(options.get(k) == "true" for k in ("--help", "-h", "--dry-run")):
+                continue
+            if flags[1] == "merge" and options.get("--disable-auto") == "true":
+                continue
+            if flags[1] != "edit" or "--base" in options:
+                yield flags[1], words, options
+
+
+def throttle(event, tool, args):
+    writes = list(write_request(tool, args))
     if not writes:
         return
     cwd = project_dir(event, args)
     policy = pace["settings"](cwd)
+    if policy["branches"] and len(writes) > 1:
+        raise ValueError("Use a separate tool call per PR write")
+    for action, _, options in writes:
+        if action != "merge":
+            # Editing a base gives no proof of the existing head. Retarget to dev only.
+            pace["check_route"](policy["branches"], options.get("--base"), options.get("--head"),
+                                action == "create" and not args.get("head_repo"))
     enabled = {"create": any(policy["pull_requests"].values()), "merge": policy["merge"]["enabled"]}
-    writes = [(action, words) for action, words in writes if enabled[action]]
+    writes = [write for write in writes if enabled.get(write[0])]
     if not writes:
         return
     if len(writes) > 1:
         raise ValueError("Use a separate tool call per PR write for pacing")
-    action, words = writes[0]
+    action, words, options = writes[0]
     if action == "merge":
-        sha = args.get("expected_head_sha") if not words else next(
-            (v.split("=", 1)[1] if "=" in v else words[i+1] for i, v in enumerate(words)
-             if v.startswith("--match-head-commit=") or v == "--match-head-commit" and i+1 < len(words)), "")
-        if not re.fullmatch("[a-fA-F0-9]{40}", sha or "") or "--admin" in words:
+        sha = options.get("--match-head-commit")
+        if not re.fullmatch("[a-fA-F0-9]{40}", sha or "") or "--admin" in options:
             raise ValueError("Use pr-merge with a reviewed, pinned head and no admin bypass")
     repo = pace["repository"](cwd, args.get("repository_full_name"), words)
     pace["admit"](event, action, repo, policy)

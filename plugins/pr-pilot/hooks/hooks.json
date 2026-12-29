@@ -9,7 +9,7 @@
             "timeout": 5
           }
         ],
-        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|mcp__(codex_apps__github_|github__)(create|merge)_pull_request)$"
+        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|mcp__(codex_apps__github_|github__)(create|update|merge)_pull_request)$"
       }
     ],
     "PostToolUse": [

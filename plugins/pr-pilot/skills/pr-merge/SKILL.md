@@ -8,7 +8,8 @@ description: Verify a GitHub PR is ready for merge and complete an explicitly au
 Confirm the user's scope, repository, target branch and reviewed SHA. Inspect
 the current diff and review replies. Check `gh pr view URL --json closingIssuesReferences`
 against the authorized issues again, especially after edits or retargeting.
-Stop on missing or unintended closing links. Run the read-only check from this skill.
+Stop on missing or unintended closing links. Run the read-only check
+from the target checkout so it loads the project's branch policy.
 
 ```sh
 python3 -I <skill-directory>/scripts/ready.py URL BASE_BRANCH REVIEWED_SHA

@@ -1,13 +1,17 @@
 """Read-only preflight. Leave enforcement of branch rules to GitHub."""
 import json
 import re
+from pathlib import Path
+import runpy
 import subprocess
 import sys
+
+pace = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pr-watch/scripts/pace.py"))
 
 QUERY = """query($owner:String!, $repo:String!, $number:Int!) {
   repository(owner:$owner, name:$repo) {
     pullRequest(number:$number) {
-      state isDraft baseRefName headRefOid mergeable mergeStateStatus reviewDecision
+      state isDraft baseRefName headRefName isCrossRepository headRefOid mergeable mergeStateStatus reviewDecision
       labels(first:100) { nodes { name } pageInfo { hasNextPage } }
       reviewThreads(first:100) { nodes { isResolved } pageInfo { hasNextPage } }
       commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
@@ -16,11 +20,15 @@ QUERY = """query($owner:String!, $repo:String!, $number:Int!) {
 }"""
 
 
-def check(pr, base, head):
+def check(pr, base, head, route=None):
     if pr["state"] != "OPEN" or pr["isDraft"] is not False:
         return "PR is not open for merge"
     if pr["headRefOid"] != head or pr["baseRefName"] != base:
         return "Head or base changed"
+    try:
+        pace["check_route"](route, base, pr.get("headRefName"), pr.get("isCrossRepository") is False)
+    except ValueError as error:
+        return str(error)
     if pr["mergeable"] != "MERGEABLE" or pr["mergeStateStatus"] != "CLEAN":
         return "Merge status blocked or unknown"
     if pr["reviewDecision"] not in (None, "APPROVED"):
@@ -48,7 +56,7 @@ if __name__ == "__main__":
             "-f", "owner=" + match[1], "-f", "repo=" + match[2], "-F", "number=" + match[3]], timeout=30))
         if data.get("errors"):
             sys.exit("GitHub returned incomplete data")
-        reason = check(data["data"]["repository"]["pullRequest"], sys.argv[2], sys.argv[3])
+        reason = check(data["data"]["repository"]["pullRequest"], sys.argv[2], sys.argv[3], pace["settings"]()["branches"])
     except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError, AttributeError):
         sys.exit("Could not verify GitHub merge state")
     if reason:

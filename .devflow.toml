@@ -1,6 +1,10 @@
 [dispatch]
 slots = 3
 
+[branches]
+development = "dev"
+production = "main"
+
 [pull_requests]
 max_open = 10
 max_per_hour = 6
@@ -9,7 +13,7 @@ min_interval_seconds = 300
 [watch]
 mode = "eager"
 interval_seconds = 300
-branches = ["main"]
+branches = ["dev", "main"]
 poll_interval_seconds = 60
 timeout_hours = 24
 

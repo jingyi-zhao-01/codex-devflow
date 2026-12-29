@@ -92,6 +92,10 @@ of another repository to use the same limits.
     [dispatch]
     slots = 3
 
+    [branches]
+    development = "dev"
+    production = "main"
+
     [pull_requests]
     max_open = 10
     max_per_hour = 6
@@ -100,7 +104,7 @@ of another repository to use the same limits.
     [watch]
     mode = "eager"
     interval_seconds = 300
-    branches = ["main"]
+    branches = ["dev", "main"]
     poll_interval_seconds = 60
     timeout_hours = 24
 
@@ -137,6 +141,29 @@ Sessions on the same machine and OS account share limits per GitHub
 repository. Use one direct gh pr create or gh pr merge command per tool
 call, or the supported GitHub connector. Ordinary git pushes, browser
 actions and other machines are outside these limits.
+
+Choosing a PR Base
+------------------
+
+The optional [branches] section requires two distinct literal names.
+It controls PR destinations. The branches list in [watch] only selects
+Actions runs. Omit [branches] to keep the project's existing routing.
+
+    gh pr create --base dev --head fix/example --fill
+    gh pr create --base main --head dev --fill
+
+Use the second command only for an authorized release from this
+repository. Always name the base. If dev is missing, stop. Never retry
+against the default branch. For issue fixes, use Refs on the dev PR and
+carry authorized closing links into the final release PR.
+
+PR Pilot checks direct gh pr create, new and edit commands and supported
+GitHub connector calls locally before reserving capacity. A base edit can
+target development only. The merge preflight verifies the live head and
+repository. Shell wrappers, raw API calls and other clients can bypass
+local hooks. DevFlow's main ruleset requires ci and route-to-main from
+GitHub Actions. Keep the workflow and ruleset aligned with [branches]
+when changing this repository's release route.
 
 Choosing When to Follow Up
 --------------------------
@@ -322,7 +349,7 @@ Developing DevFlow
 
 Use $pr-pilot:pr-publish to deliver tested changes to a topic branch.
 Verify the remote commit and PR head before reporting publication.
-Main accepts pull requests only, by squash or rebase. The repository
+Main accepts release PRs from dev by squash or rebase. The repository
 rules are recorded in .github/main.ruleset.json. CI tags the merged
 commit and stages release versions in the bundle without pushing main.
 

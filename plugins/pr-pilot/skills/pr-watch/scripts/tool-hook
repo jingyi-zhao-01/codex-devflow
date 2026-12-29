@@ -8,7 +8,7 @@ payload=$(cat) || exit 2
 if key=$(printf '%s' "$payload" | jq -er '
     select(.session_id | test("^[a-zA-Z0-9_-]+$"))
     | select(.hook_event_name != "UserPromptSubmit" or (.session_id | length) != 36)
-    | select((.tool_name // "") | test("(create|merge)_pull_request") | not)
+    | select((.tool_name // "") | test("(create|update|merge)_pull_request") | not)
     | select((.tool_input.cmd // .tool_input.command // "") | tostring | test("gh|pr-watch") | not)
     | if .hook_event_name == "PreToolUse" then "" else .session_id + ".prs" end
 '); then

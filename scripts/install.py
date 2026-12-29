@@ -53,6 +53,7 @@ def preflight(names):
             policy = pace["settings"]()
             watch = policy["watch"]
             issues = policy["issues"]
+            print("PR routes:", policy["branches"] or "off")
             print("GitHub Issues:", issues)
             print("PR creation limits:", {k: v for k, v in policy["pull_requests"].items() if v is not None} or "off")
             print("PR watch:", watch, "Merge pacing:", policy["merge"])

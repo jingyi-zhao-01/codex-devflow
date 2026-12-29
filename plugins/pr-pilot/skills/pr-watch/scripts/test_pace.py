@@ -59,6 +59,38 @@ class PaceTests(unittest.TestCase):
         (child / ".git").mkdir()
         self.assertEqual(PACE["settings"](child)["watch"]["timeout_hours"], 24)
 
+    def test_branch_routes(self):
+        self.file.write_text("[branches]\ndevelopment='dev'\nproduction='main'")
+        update = MCP.replace("create", "update")
+        for cmd in ["gh pr create", "gh pr create -Bmain -Htopic", "gh pr create --base main",
+                    "gh pr edit 1 --base main", "gh pr new --base=stable", "gh pr create -Bdev -Bmain",
+                    "gh pr create --body '--base=dev'", "gh pr create --base main --head fork:dev",
+                    "gh pr create -B main --title '--head=dev'", "gh pr create --base dev -dBmain"]:
+            self.assertIn("--base dev", self.pre(cmd), cmd)
+        for cmd in ["gh pr create --base dev", "gh pr new -Bdev --title '--base=main'",
+                    "gh pr create --base=main -Hdev", "gh pr edit 1 -B dev", "gh pr edit 1 --title news"]:
+            self.assertIsNone(self.pre(cmd), cmd)
+        self.assertIsNone(self.pre(base_branch="dev"))
+        self.assertIsNone(self.pre(base="main", head="dev"))
+        self.assertIsNone(self.pre(tool=update, body="text"))
+        self.assertIn("Conflicting", self.pre(base="main", base_branch="dev"))
+        for args in [{}, dict(base="main", head="other"), dict(head_branch="dev", base_branch="main",
+                     head_repo="fork"), dict(tool=update, base_branch="main")]:
+            self.assertIn("--base dev", self.pre(**args))
+        self.assertFalse((self.home / ".local/state").exists())
+
+    def test_branch_config_and_quota(self):
+        for value in ["", "development='dev'", "development='x'\nproduction='x'",
+                      "development=true\nproduction='main'", "development='*'\nproduction='main'",
+                      "development='dev'\nproduction='main'\ntypo=true"]:
+            self.file.write_text("[branches]\n" + value)
+            self.assertIn(".devflow.toml", self.pre())
+        self.file.write_text("[branches]\ndevelopment='integration'\nproduction='stable'\n"
+                             "[pull_requests]\nmax_per_hour=1")
+        self.assertIn("--base integration", self.pre(base="main"))
+        self.assertIsNone(self.pre(base="integration"))
+        self.assertIn("throttled", self.pre(base="integration"))
+
     def test_shared_quota_across_cli_connector_and_sessions(self):
         self.file.write_text("[pull_requests]\nmax_per_hour=2")
         self.assertIsNone(self.pre("gh pr create --dry-run"))
@@ -102,8 +134,12 @@ class PaceTests(unittest.TestCase):
         self.file.write_text("[merge]\nenabled=false")
         self.assertIsNone(self.pre("gh pr merge 1"))
         self.file.write_text("[merge]\nenabled=true\nmax_per_batch=1\ninterval_seconds=60")
+        self.assertIsNone(self.pre("gh pr merge 1 --disable-auto"))
+        self.assertIn("pinned", self.pre("gh pr merge 1 --disable-auto=false"))
+        self.assertIn("pinned", self.pre("gh pr merge 1 --body '--disable-auto'"))
         self.assertIn("pinned", self.pre("gh pr merge 1"))
         self.assertIsNone(self.pre("gh pr merge https://github.com/org/repo/pull/1 --match-head-commit " + "a"*40))
+        self.assertIsNone(self.pre("gh pr merge 1 --disable-auto=true"))
         self.assertIn("throttled", self.pre(tool=MCP.replace("create", "merge"), expected_head_sha="b"*40))
         policy = PACE["settings"](self.home)
         self.assertEqual(PACE["delay"](dict(merge=[10]), "merge", policy, 70), 0)

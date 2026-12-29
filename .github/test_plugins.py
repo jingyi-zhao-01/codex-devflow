@@ -85,6 +85,11 @@ class PluginTests(unittest.TestCase):
                   mergeStateStatus="CLEAN", reviewDecision="APPROVED", labels=page, reviewThreads=page,
                   commits=dict(nodes=[dict(commit=commit)]))
         self.assertIsNone(CHECK(pr, "main", "a"))
+        route = {"development": "dev", "production": "main"}
+        release = dict(pr, headRefName="dev", isCrossRepository=False)
+        self.assertIsNone(CHECK(release, "main", "a", route))
+        for candidate in (pr, dict(release, isCrossRepository=True), dict(release, headRefName="feature")):
+            self.assertIn("--base dev", CHECK(candidate, "main", "a", route))
         for blocked in [dict(state="CLOSED"), dict(isDraft=True), dict(headRefOid="b"),
                         dict(baseRefName="other"), dict(mergeable="CONFLICTING"),
                         dict(mergeStateStatus="UNKNOWN"), dict(reviewDecision="CHANGES_REQUESTED"),

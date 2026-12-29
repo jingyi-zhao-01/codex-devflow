@@ -67,7 +67,9 @@ fn main() -> Result<()> {
         && e.cwd.as_deref().is_none_or(project_config);
     let relevant = prompt
         || e.tool_name.as_deref().is_some_and(|s| {
-            s.ends_with("create_pull_request") || s.ends_with("merge_pull_request")
+            s.ends_with("create_pull_request")
+                || s.ends_with("update_pull_request")
+                || s.ends_with("merge_pull_request")
         })
         || cmd.is_some_and(|v| {
             v.as_str()
