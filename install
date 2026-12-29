@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Install through Codex, then inspect discovery and hook trust without changing it."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+
+ROOT = Path(__file__).resolve().parent
+PLUGIN = "rolling-slots@codex-rolling-slots"
+
+
+def inspect():
+    # Use the installed CLI protocol so the check also catches disabled plugins.
+    with sp.Popen(["codex", "app-server"], stdin=sp.PIPE, stdout=sp.PIPE,
+                  stderr=sp.DEVNULL, text=True) as server:
+        def request(method, params, number):
+            print(json.dumps(dict(id=number, method=method, params=params)), file=server.stdin, flush=True)
+            for line in server.stdout:
+                reply = json.loads(line)
+                if reply.get("id") == number:
+                    return reply["result"]
+            raise RuntimeError("Codex app-server exited before replying")
+
+        try:
+            request("initialize", {"clientInfo": {"name": "rolling-slots-check", "version": "0.1.0"},
+                                   "capabilities": {"experimentalApi": True}}, 1)
+            print('{"method":"initialized","params":{}}', file=server.stdin, flush=True)
+            for number, name in enumerate(("skills", "hooks"), 2):
+                data = request(name + "/list", {"cwds": [os.getcwd()]}, number)["data"][0]
+                items = [x for x in data[name] if x.get("pluginId") == PLUGIN and x["enabled"]]
+                expected = 1 if name == "skills" else 8
+                if len(items) != expected:
+                    sys.exit(f"Expected {expected} enabled plugin {name}, found {len(items)}. Check Codex settings.")
+                print(f"Codex discovered {name} ({len(items)}).")
+            pending = [h["eventName"] for h in items if h["trustStatus"] not in ("trusted", "managed")]
+            if pending:
+                print("Review required in /hooks for " + ", ".join(pending) + ".")
+                print("Only the user can approve hooks. Start a fresh session after review.")
+                return False
+            print("Hooks trusted. Start a new session and use $rolling-slots:rolling-slots.")
+            return True
+        finally:
+            server.stdin.close()
+            try:
+                server.wait(timeout=3)
+            except sp.TimeoutExpired:
+                server.kill()
+
+
+if sys.argv[1:] not in ([], ["--check"]):
+    sys.exit("Usage: ./install [--check]")
+if os.name != "posix" or sys.version_info < (3, 11):
+    sys.exit("Use Python 3.11+ on a POSIX system (Linux, macOS or WSL).")
+for command in ("codex", "gh"):
+    if not shutil.which(command):
+        sys.exit(f"Install {command} first.")
+if not sys.argv[1:]:
+    sp.run(["codex", "plugin", "marketplace", "add", str(ROOT)], check=True)
+    sp.run(["codex", "plugin", "add", PLUGIN], check=True)
+try:
+    auth = sp.run(["gh", "auth", "status", "--hostname", "github.com"],
+                  stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=10).returncode == 0
+except sp.TimeoutExpired:
+    auth = False
+if not auth:
+    print("GitHub access unverified. Check network and gh auth status on this machine.")
+if not (inspect() and auth) and sys.argv[1:]:
+    sys.exit(2)

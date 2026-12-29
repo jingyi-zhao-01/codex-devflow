@@ -1,0 +1,13 @@
+{
+  "name": "rolling-slots",
+  "version": "0.1.0",
+  "description": "Refill up to three Codex workers and follow GitHub pull requests, CI and reviews in the background.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Rolling Slots",
+    "shortDescription": "Rolling development slots and nonblocking PR follow-up",
+    "category": "Productivity",
+    "defaultPrompt": ["Use rolling slots for independent tasks and track PR checks and reviews in the background."]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "codex-rolling-slots",
+  "interface": { "displayName": "Codex Rolling Slots" },
+  "plugins": [
+    {
+      "name": "rolling-slots",
+      "source": { "source": "local", "path": "./plugins/rolling-slots" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

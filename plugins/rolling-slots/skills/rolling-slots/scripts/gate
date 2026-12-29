@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Codex hook. Serialize claims for one native session, never across sessions."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import sys
+import tempfile
+import time
+
+observe_pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))["observe"]
+allocator = runpy.run_path(str(Path(__file__).with_name("slots")))
+home = Path(os.environ.get("PLUGIN_DATA") or os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+dispatch = {"spawn_agent", "followup_task", "send_input"}
+cancel = {"interrupt_agent", "stop_agent", "close_agent"}
+format_hint = ('For spawn_agent and refills use message as JSON text [{"id":"T1","stage":"task","prompt":"scope and checks"}]. '
+               'Submit all ready jobs together. Use [] to take the next job. See $rolling-slots:rolling-slots.')
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def decision(reason):
+    return {"decision": "block", "reason": reason}
+
+
+def deny(reason):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+            "permissionDecision": "deny", "permissionDecisionReason": "rolling-slots: " + reason}}
+
+
+def enqueue(state, message):
+    try:
+        batch = json.loads(message)
+    except (ValueError, TypeError):
+        raise ValueError(format_hint)
+    require(isinstance(batch, list), format_hint)
+    jobs = state["jobs"]
+    for item in batch:
+        require(isinstance(item, dict) and set(item) <= {"id", "stage", "prompt", "author"}, format_hint)
+        key, stage = allocator["name"](item["id"]), item["stage"]
+        require(re.fullmatch("[A-Za-z0-9_.-]{1,96}", key), "Invalid job ID")
+        require(stage in ("task", "review", "fix"), "PR, CI and other waits stay with the parent.")
+        prompt = allocator["name"](item["prompt"])
+        old = jobs.get(key)
+        require(not old or old["stage"] in ("done", "blocked"), f"{key} is already queued or running.")
+        if stage == "task":
+            require(not old and "author" not in item, "Use a new ID for new work. Reuse its ID for fix or review.")
+        elif old:
+            require("author" not in item, "The original author is recorded automatically.")
+            require(stage != "fix" or old["author"] != "root", "Parent must fix its own work.")
+        else:
+            require(stage == "review" and item.get("author") == "root",
+                    "Reuse the original job ID. Only new parent-authored reviews take author=root.")
+        job = {"id": key, "stage": stage, "prompt": prompt}
+        if stage != "task":
+            job["author"] = old["author"] if old else "root"
+        jobs[key] = job
+
+
+def schedule(state, first=None):
+    workers = sorted(state["workers"], key=lambda w: "agent" not in state["workers"][w])
+    if first:
+        workers.remove(first)
+        workers.insert(0, first)
+    return allocator["plan"](workers, list(state["jobs"].values()))
+
+
+def claim(state, worker, key):
+    job = state["jobs"][key]
+    job["worker"] = worker
+    job.setdefault("author", worker)
+    mode = "Read-only independent review" if job["stage"] == "review" else job["stage"]
+    return (f"Rolling slot {worker}, job {key}, {mode}. Only this assignment. "
+            "No delegation, PR creation or CI waiting. Return results to the parent.\n" + job["prompt"])
+
+
+def identify(state, target):
+    if target:
+        for worker, record in state["workers"].items():
+            if target in (record.get("agent"), record.get("path"), record.get("name")):
+                return worker
+
+
+def needed(state, plan, retry=False):
+    worker = next(iter(plan))
+    agent = state["workers"][worker].get("agent")
+    action = f"followup_task or send_input to {agent}" if agent else "spawn_agent with a fresh task_name if required"
+    if retry:
+        return f"Request declined. Retry the same batch via {action}."
+    return f'Rolling slots has ready work. Call {action} with message "[]" now. Do not resubmit jobs.'
+
+
+def handle(event, state, kind, tool):
+    workers, jobs = state["workers"], state["jobs"]
+    args = event.get("tool_input", {})
+    agent = event.get("agent_id")
+    worker = identify(state, agent)
+    # A denied/failed tool can lack PostToolUse. Only expire unconfirmed claims.
+    for w, rec in workers.items():
+        if "time" in rec and time.time() - rec["time"] > 30:
+            for job in jobs.values():
+                if job.get("worker") == w:
+                    job.pop("worker")
+                    job.pop("prompt")
+                    job["stage"] = "blocked"
+            if "spawn" in rec:
+                rec.clear()
+            else:
+                rec.pop("time")
+                rec.pop("call", None)
+    if kind == "Interrupt":
+        # Cancel queued work. Never infer that a running child stopped.
+        for key, job in list(jobs.items()):
+            if "worker" not in job and job["stage"] != "done":
+                if "author" in job:
+                    jobs[key] = dict(id=key, stage="done", author=job["author"])
+                else:
+                    del jobs[key]
+        return
+    if kind == "SubagentStart":
+        if not worker:
+            pending = [r for r in workers.values() if "spawn" in r and "agent" not in r]
+            if len(pending) == 1:
+                pending[0]["agent"] = agent
+                del pending[0]["spawn"]
+                pending[0].pop("time", None)
+        return
+    if kind == "PostToolUse":
+        if tool in cancel:
+            target = identify(state, args.get("target") or args.get("id"))
+            if target:
+                for job in jobs.values():
+                    if job.get("worker") == target:
+                        job.pop("worker")
+                        job.pop("prompt")
+                        job["stage"] = "done"
+                if tool != "interrupt_agent":
+                    workers[target].clear()
+            return
+        record = next((r for r in workers.values() if r.get("call") == event["tool_use_id"]), None)
+        if record is None:
+            return
+        record.pop("call")
+        if tool == "spawn_agent":
+            response = event["tool_response"]
+            if isinstance(response, str):
+                response = json.loads(response)
+            if response.get("agent_id"):
+                record["agent"] = response["agent_id"]
+                record.pop("spawn", None)
+            if response.get("task_name"):
+                record["path"] = response["task_name"]
+        if "agent" in record:
+            record.pop("time", None)
+        plan = schedule(state)
+        if plan:
+            return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": needed(state, plan)}}
+        return
+    if kind == "SubagentStop":
+        job = next((j for j in jobs.values() if worker and j.get("worker") == worker), None)
+        if not job:
+            return
+        workers[worker].pop("time", None)
+        workers[worker].pop("call", None)
+        job.pop("worker")
+        job.pop("prompt")
+        job["stage"] = "done"
+        plan = schedule(state, worker)
+        if worker in plan:
+            return decision(claim(state, worker, plan[worker]) +
+                            "\nInclude prior job results from this turn in your final handoff.")
+        return
+    if kind == "Stop":
+        plan = schedule(state)
+        if plan:
+            return decision(needed(state, plan))
+        if any("worker" in job for job in jobs.values()):
+            return decision("A rolling job is still running. Check native agent status and wait or interrupt if blocked.")
+        return
+    if tool in {"resume_agent", "spawn_agents_on_csv"}:
+        raise ValueError("Use a scheduled native dispatch. " + format_hint)
+    if tool == "send_message" and (not agent or args.get("target") != "/root"):
+        raise ValueError("Use followup_task for queued work, or interrupt_agent to cancel.")
+    if agent:
+        require(tool not in dispatch | cancel, "Only the parent dispatches workers.")
+        return
+    if tool in cancel or tool == "list_agents":
+        return
+    if tool not in dispatch:
+        plan = schedule(state)
+        if plan:
+            raise ValueError(needed(state, plan))
+        return
+    require("items" not in args and not args.get("interrupt"), format_hint)
+    enqueue(state, args.get("message"))
+    plan = schedule(state)
+    require(plan, "No eligible free worker. Wait for completion or use a different reviewer.")
+    target = next(iter(plan))
+    record = workers[target]
+    if tool == "spawn_agent":
+        require(not record.get("agent"), needed(state, plan, True))
+        require(not any("spawn" in r for r in workers.values()), "Await SubagentStart before another spawn. Retry this request.")
+        record["spawn"] = True
+        if args.get("task_name"):
+            require(not identify(state, args["task_name"]), "Choose a fresh task_name.")
+            record["name"] = args["task_name"]
+    else:
+        require(record.get("agent") and identify(state, args.get("target") or args.get("id")) == target, needed(state, plan, True))
+    record.update(call=event["tool_use_id"], time=time.time())
+    prompt = claim(state, target, plan[target])
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                   "updatedInput": dict(args, message=prompt)}}
+
+
+def main(event):
+    kind = event["hook_event_name"]
+    if kind == "SessionStart" and not event.get("agent_id"):
+        return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext":
+                "Rolling Slots is available. When delegation is authorized, use the rolling-slots "
+                "skill for independent tasks and cross-review. Keep simple work local. Follow GitHub "
+                "PR checks and reviews in the background with that skill. " + format_hint}}
+    tool = re.sub(r"^(?:multi_agent_v[12]|collaboration)[._]*", "", event.get("tool_name", ""))
+    session = event["session_id"]
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+", session), "Invalid Codex session")
+    folder = home / "rolling-slots"
+    notice = observe_pr(event, folder)
+    if notice:
+        return notice
+    path = folder / (session + ".json")
+    if kind == "PreToolUse" and tool not in dispatch | cancel | {"send_message", "resume_agent", "spawn_agents_on_csv"}:
+        if event.get("agent_id") or tool == "list_agents":
+            return
+    if kind == "UserPromptSubmit":
+        return
+    if not path.exists():
+        # Ordinary Codex sessions opt in only with a rolling batch.
+        if kind != "PreToolUse" or tool != "spawn_agent":
+            return
+        message = (event.get("tool_input") or {}).get("message")
+        if not isinstance(message, str) or not re.match(r"\s*\[\s*[{\]]", message):
+            return
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (folder / (session + ".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if path.exists():
+            state = json.loads(path.read_text())
+        else:
+            slots = allocator["worker_limit"]()
+            state = {"workers": {w: {} for w in "abc"[:slots]}, "jobs": {}}
+        before = json.dumps(state)
+        result = handle(event, state, kind, tool)
+        if not event.get("review_only") and before != json.dumps(state):
+            with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
+                json.dump(state, f)
+            os.replace(f.name, path)
+        return result
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        event = json.load(sys.stdin)
+        result = main(event)
+    except Exception as error:
+        if "event" not in globals() or event["hook_event_name"] != "PreToolUse":
+            sys.exit(f"rolling-slots: {error}")
+        result = deny(str(error))
+    if result:
+        print(json.dumps(result))

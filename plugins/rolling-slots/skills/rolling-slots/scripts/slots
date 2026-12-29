@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Match idle Codex workers to ready work. Only the parent dispatches agents."""
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+
+PRIORITY = ("fix", "review", "task")
+WAITING = ("pr", "ci", "blocked", "done")
+
+
+def name(value):
+    if not isinstance(value, str) or not value or value.strip() != value:
+        raise ValueError("Expected a nonempty name without surrounding whitespace")
+    return value
+
+
+def worker_limit():
+    config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    agents = tomllib.loads(config.read_text()).get("agents", {}) if config.exists() else {}
+    limit = agents.get("max_concurrent_threads_per_session", agents.get("max_threads", 3))
+    if not agents.get("enabled", True) or type(limit) is not int or limit < 1:
+        raise ValueError("Rolling slots needs enabled agents and a positive worker limit")
+    return min(3, limit)
+
+
+def plan(workers, tasks):
+    limit = worker_limit()
+    if not isinstance(workers, list) or not 1 <= len(workers) <= limit:
+        raise ValueError(f"Expected 1 to {limit} available Codex workers")
+    idle = set(map(name, workers))
+    if "root" in idle or len(idle) != len(workers) or any(not re.fullmatch(r"[a-z0-9_]+", w) for w in idle):
+        raise ValueError("Expected distinct short worker names")
+    if not isinstance(tasks, list):
+        raise ValueError("Expected a list of tasks")
+
+    seen = set()
+    ready = {stage: {} for stage in PRIORITY}
+    for task in tasks:
+        key, stage = name(task["id"]), task["stage"]
+        if key in seen or stage not in PRIORITY + WAITING:
+            raise ValueError(f"Duplicate task or unknown stage for {key}")
+        seen.add(key)
+        if stage in WAITING:
+            if "worker" in task:
+                raise ValueError(f"{stage} cannot reserve a worker")
+            continue
+        candidates = workers
+        if stage == "review":
+            author = name(task["author"])
+            if author not in workers and author != "root":
+                raise ValueError(f"Unknown author for {key}")
+            candidates = [w for w in workers if w != author]
+        elif stage == "fix" or "author" in task:
+            author = name(task["author"])
+            if author not in workers:
+                raise ValueError(f"Missing owner for {key}")
+            candidates = [author]
+        if "worker" in task:
+            worker = name(task["worker"])
+            if worker not in idle or worker not in candidates:
+                raise ValueError(f"Busy or ineligible worker {worker} on {key}")
+            idle.remove(worker)
+        else:
+            ready[stage][key] = candidates
+
+    # Rematch a flexible reviewer when a later task needs that specific worker.
+    assigned = {}
+    candidates_by_id = {key: choices for stage in ready.values() for key, choices in stage.items()}
+
+    def place(key, visited):
+        for worker in sorted(candidates_by_id[key], key=lambda w: w in assigned):
+            if worker not in idle or worker in visited:
+                continue
+            visited.add(worker)
+            if worker not in assigned or place(assigned[worker], visited):
+                assigned[worker] = key
+                return True
+        return False
+
+    for key in candidates_by_id:
+        if len(assigned) == len(idle):
+            break
+        place(key, set())
+    return assigned
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(plan(**json.load(sys.stdin))))
+    except (ValueError, TypeError, KeyError, OSError) as error:
+        sys.exit(f"Cannot assign Codex slots: {error}")

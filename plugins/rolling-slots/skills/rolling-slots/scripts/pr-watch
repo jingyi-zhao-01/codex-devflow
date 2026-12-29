@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Watch a GitHub PR without keeping a Codex tool or worker open."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess as sp
+import sys
+import time
+
+pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))
+EVENTS = ",".join("com.github.pull_request." + e + ".v1" for e in (
+    "check_suite.status.changed", "review.submitted", "comment.created", "state.changed", "head.changed"))
+FIELDS = "state,headRefOid,reviewDecision,statusCheckRollup,latestReviews,updatedAt"
+
+
+def snapshot(url):
+    data = json.loads(sp.check_output(["gh", "pr", "view", url, "--json", FIELDS], timeout=30))
+    return dict(url=url, state=data["state"], sha=data["headRefOid"], updated=data["updatedAt"],
+                decision=data["reviewDecision"], reviews=[
+                    [r["state"], r["submittedAt"]] for r in data["latestReviews"]],
+                checks=[(c.get("name") or c.get("context"), c.get("conclusion") or
+                         c.get("status") or c.get("state")) for c in data["statusCheckRollup"]])
+
+
+def watch(url, path):
+    deadline = time.monotonic() + 86400
+    while time.monotonic() < deadline:
+        try:
+            row = snapshot(url)
+        except (sp.SubprocessError, OSError, ValueError, KeyError, TypeError):
+            row = dict(url=url, state="UNAVAILABLE")
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(row, checked=int(time.time()))) + "\n")
+        tmp.replace(path)
+        if row["state"] in ("CLOSED", "MERGED"):
+            return
+        if row["state"] == "OPEN":
+            try:
+                code = sp.run(["gh", "event", "listen", "--resource", url, "--event", EVENTS,
+                               "--timeout", "2m"], timeout=140).returncode
+                if code in (0, 8):
+                    continue
+            except (sp.SubprocessError, OSError):
+                pass
+        # Older gh releases or restricted event access still get fresh snapshots.
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if len(sys.argv) not in (2, 3) or not pr["URL"].fullmatch(sys.argv[1]):
+        sys.exit("Usage: pr-watch https://github.com/OWNER/REPO/pull/NUMBER")
+    url = sys.argv[1]
+    path = pr["status_path"](url)
+    if len(sys.argv) == 3:
+        if sys.argv[2] != "--worker":
+            sys.exit("Unknown option")
+        watch(url, path)
+    else:
+        if not shutil.which("gh"):
+            sys.exit("Install GitHub CLI and sign in with gh auth login")
+        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        with path.with_suffix(".lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                # Transfer the locked descriptor so even simultaneous launches start only one listener.
+                sp.Popen([sys.executable, "-I", str(Path(__file__).resolve()), url, "--worker"],
+                         start_new_session=True, cwd=Path.home(), pass_fds=(lock.fileno(),),
+                         stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        print(path)
