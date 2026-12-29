@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess as sp
 import sys
@@ -24,7 +25,7 @@ def inspect():
             raise RuntimeError("Codex app-server exited before replying")
 
         try:
-            request("initialize", {"clientInfo": {"name": "rolling-slots-check", "version": "0.1.0"},
+            request("initialize", {"clientInfo": {"name": "rolling-slots-check", "version": "0.2.0"},
                                    "capabilities": {"experimentalApi": True}}, 1)
             print('{"method":"initialized","params":{}}', file=server.stdin, flush=True)
             for number, name in enumerate(("skills", "hooks"), 2):
@@ -56,6 +57,17 @@ if os.name != "posix" or sys.version_info < (3, 11):
 for command in ("codex", "gh"):
     if not shutil.which(command):
         sys.exit(f"Install {command} first.")
+queue = sp.run(["codex", "queue", "--help"], capture_output=True, text=True)
+if queue.returncode or "--resume" not in queue.stdout:
+    sys.exit("Update Codex CLI to a version supporting codex queue --resume.")
+limits = runpy.run_path(str(ROOT / "plugins/rolling-slots/skills/rolling-slots/scripts/slots"))
+try:
+    print("Rolling worker cap:", limits["worker_limit"]())
+except (OSError, ValueError) as error:
+    print("Worker scheduling unavailable:", error)
+if not shutil.which("jq"):
+    print("Optional jq unavailable. Tool hooks will use the Python fallback.")
+print("PR events can start the local Codex daemon and queue turns on the original thread.")
 if not sys.argv[1:]:
     sp.run(["codex", "plugin", "marketplace", "add", str(ROOT)], check=True)
     sp.run(["codex", "plugin", "add", PLUGIN], check=True)

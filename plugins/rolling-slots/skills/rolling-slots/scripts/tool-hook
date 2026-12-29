@@ -1,0 +1,31 @@
+#!/bin/sh
+# Most tool events need neither dispatch nor GitHub inspection.
+gate="${PLUGIN_ROOT}/skills/rolling-slots/scripts/gate"
+if ! command -v jq >/dev/null 2>&1; then
+    exec python3 -IS "$gate"
+fi
+payload=$(cat) || exit 2
+if key=$(printf '%s' "$payload" | jq -er '
+    select(.session_id | test("^[a-zA-Z0-9_-]+$"))
+    | select(.tool_name | test("agent|followup_task|send_input|send_message|create_pull_request") | not)
+    | select((.tool_input.cmd // .tool_input.command // "") | tostring | test("gh|pr-watch") | not)
+    | if .hook_event_name == "PreToolUse" then .session_id + ".pending"
+      elif .hook_event_name == "PostToolUse" then .session_id + ".prs"
+      else empty end
+'); then
+    path="${PLUGIN_DATA:-${CODEX_HOME:-$HOME/.codex}}/rolling-slots/$key"
+    [ -e "$path" ] || exit 0
+    if [ -d "$path" ]; then
+        # UserPromptSubmit also checks for stale listeners without new snapshots.
+        changed=false
+        for marker in "$path"/*.watch; do
+            name=${marker##*/}
+            if [ "$HOME/.local/state/codex-rolling-slots/${name%.watch}.json" -nt "$marker" ]; then
+                changed=true
+                break
+            fi
+        done
+        "$changed" || exit 0
+    fi
+fi
+printf '%s' "$payload" | python3 -IS "$gate"

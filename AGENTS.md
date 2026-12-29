@@ -3,7 +3,10 @@
 When the user asks for installation, use a stable checkout of this repository.
 Run `./install` from its root with the target user's normal Codex environment.
 It registers the local marketplace, installs the plugin and checks discovery,
-GitHub access and hook trust. Keep the checkout for updates. Do not copy files
+GitHub access and hook trust. Keep the checkout for updates. Explain that PR changes can start the local
+Codex daemon and queue a model turn for the original thread. Use the user's
+agents.max_concurrent_threads_per_session for the hard cap, default 3.
+Only change the setting when requested. Do not copy files
 to global skill directories, change global instructions or edit trust hashes.
 
 If prompted, tell the user once to review Rolling Slots in `/hooks` and start

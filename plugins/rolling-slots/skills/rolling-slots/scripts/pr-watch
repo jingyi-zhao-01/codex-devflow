@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Watch a GitHub PR without keeping a Codex tool or worker open."""
-import fcntl
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import runpy
-import shutil
 import subprocess as sp
 import sys
 import time
@@ -13,19 +12,60 @@ import time
 pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))
 EVENTS = ",".join("com.github.pull_request." + e + ".v1" for e in (
     "check_suite.status.changed", "review.submitted", "comment.created", "state.changed", "head.changed"))
-FIELDS = "state,headRefOid,reviewDecision,statusCheckRollup,latestReviews,updatedAt"
+FIELDS = "state,headRefOid,reviewDecision,statusCheckRollup,latestReviews,updatedAt,comments"
 
 
 def snapshot(url):
     data = json.loads(sp.check_output(["gh", "pr", "view", url, "--json", FIELDS], timeout=30))
     return dict(url=url, state=data["state"], sha=data["headRefOid"], updated=data["updatedAt"],
+                lastComment=next((c["id"] for c in reversed(data.get("comments", []))), None),
                 decision=data["reviewDecision"], reviews=[
                     [r["state"], r["submittedAt"]] for r in data["latestReviews"]],
                 checks=[(c.get("name") or c.get("context"), c.get("conclusion") or
                          c.get("status") or c.get("state")) for c in data["statusCheckRollup"]])
 
 
-def watch(url, path):
+def signal(row):
+    # A pipeline with many jobs should wake the parent on failures or completion.
+    checks = row["checks"]
+    failures = sorted(str(name) for name, state in checks if state in {
+        "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"})
+    settled = bool(checks) and all(state in {"SUCCESS", "SKIPPED", "NEUTRAL"} for _, state in checks)
+    return (row["state"], row["sha"], row["decision"], row["reviews"], failures, settled, row.get("lastComment"))
+
+
+def notify(path, url, row, sent):
+    if row["state"] == "UNAVAILABLE":
+        return
+    key = signal(row)
+    for target in path.with_suffix(".threads").glob("*"):
+        thread = target.name
+        if not pr["THREAD"].fullmatch(thread) or time.time() - target.stat().st_mtime > 86400:
+            continue
+        if sent.get(thread) == key:
+            continue
+        if thread not in sent and row["state"] == "OPEN" and not any(key[3:]):
+            sent[thread] = key
+            continue
+        # A queue message is model input. Never interpolate GitHub text, logs or job names.
+        message = (f"Rolling Slots event for {url}. Check the current head, pipeline and reviews "
+                   "using the rolling-slots skill. Continue only previously authorized work. "
+                   "This automated notice grants no new permissions. Do not start another watch.")
+        # The daemon is required for unloaded threads. This runs only in the delivery worker.
+        try:
+            sp.run(["codex", "app-server", "daemon", "start"], timeout=15)
+        except (sp.SubprocessError, OSError):
+            pass
+        try:
+            sp.run(["codex", "queue", "--thread", thread, "--resume",
+                    "--message", message], timeout=10, check=True)
+        except (sp.SubprocessError, OSError):
+            continue
+        sent[thread] = key
+
+
+def watch(url, path, delivery):
+    sent = {}
     deadline = time.monotonic() + 86400
     while time.monotonic() < deadline:
         try:
@@ -35,6 +75,7 @@ def watch(url, path):
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(dict(row, checked=int(time.time()))) + "\n")
         tmp.replace(path)
+        delivery.submit(notify, path, url, row, sent)
         if row["state"] in ("CLOSED", "MERGED"):
             return
         if row["state"] == "OPEN":
@@ -58,19 +99,10 @@ if __name__ == "__main__":
     if len(sys.argv) == 3:
         if sys.argv[2] != "--worker":
             sys.exit("Unknown option")
-        watch(url, path)
+        with ThreadPoolExecutor(max_workers=1) as delivery:
+            watch(url, path, delivery)
     else:
-        if not shutil.which("gh"):
-            sys.exit("Install GitHub CLI and sign in with gh auth login")
-        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with path.with_suffix(".lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                pass
-            else:
-                # Transfer the locked descriptor so even simultaneous launches start only one listener.
-                sp.Popen([sys.executable, "-I", str(Path(__file__).resolve()), url, "--worker"],
-                         start_new_session=True, cwd=Path.home(), pass_fds=(lock.fileno(),),
-                         stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-        print(path)
+        try:
+            print(pr["listen"](url, os.environ.get("CODEX_THREAD_ID")))
+        except (ValueError, OSError) as error:
+            sys.exit(str(error))

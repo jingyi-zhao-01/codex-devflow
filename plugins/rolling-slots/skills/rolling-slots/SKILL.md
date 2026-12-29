@@ -16,7 +16,11 @@ their assigned scope. Report results to the parent, never delegate.
 
 ## Parent dispatch
 
-Use up to three workers, bounded by user, project and Codex limits.
+The hook enforces the positive integer agents.max_concurrent_threads_per_session
+from the user Codex config (legacy max_threads, default 3). The parent is excluded.
+Respect lower user and project limits. For large projects keep eligible slots
+filled while independent work is available. Do not manufacture jobs or wait
+on a pipeline to keep slots busy.
 Use native spawn_agent. Its message must be a JSON array encoded as a string.
 Submit all currently independent work together. Example message content
 
@@ -66,8 +70,12 @@ python3 -I "<skill-directory>/scripts/pr-watch" https://github.com/OWNER/REPO/pu
 
 Keep the printed JSON path. The first snapshot arrives asynchronously. Continue
 other work. Never occupy a worker by sleeping, polling or waiting on CI.
-The parent gets change notices on subsequent shell calls or user prompts in
-this session. The watcher does not wake a stopped Codex session. On handoff
+The watcher queues a wake-up for the original Codex session on head, pipeline,
+review, comment or PR state changes. The queue runs independently of the worker
+pool. A busy parent can finish its current turn. When no other work is ready,
+hand off instead of keeping a slot or turn open. On a queued event, do not
+reattach the watcher. Fall back to snapshot notices on tool calls or prompts
+when the local daemon or queue is unavailable. On handoff
 report the PR URL, last verified SHA, pending checks/reviews and snapshot path.
 
 On a notice or a request to follow up, read the snapshot. Check the live head

@@ -20,8 +20,10 @@ class HookTest(unittest.TestCase):
 
     def hook(self, kind, **data):
         payload = dict(session_id="test", hook_event_name=kind, tool_use_id="call") | data
-        result = subprocess.run([Path(__file__).with_name("gate")], input=json.dumps(payload),
-            env=dict(os.environ, CODEX_HOME=str(self.home), PLUGIN_DATA=str(self.home)), text=True, capture_output=True, check=True)
+        script = "tool-hook" if kind in ("PreToolUse", "PostToolUse") else "gate"
+        root = Path(__file__).resolve().parents[3]
+        result = subprocess.run([Path(__file__).with_name(script)], input=json.dumps(payload),
+            env=dict(os.environ, PLUGIN_ROOT=str(root), CODEX_HOME=str(self.home), PLUGIN_DATA=str(self.home)), text=True, capture_output=True, check=True)
         return json.loads(result.stdout or "{}")
 
     def pre(self, tasks, tool="spawn_agent", target=None, **kw):
@@ -39,6 +41,7 @@ class HookTest(unittest.TestCase):
     def test_enforcement_and_isolation(self):
         self.assertIn("job A,", self.spawn("one", [job(c) for c in "ABCD"]))
         self.assertEqual(self.pre([], "collaborationwait_agent")["permissionDecision"], "deny")
+        self.assertEqual(self.pre([], "Bash")["permissionDecision"], "deny")
         self.assertEqual(self.pre([], "Bash", session_id="other"), {})
         self.assertEqual(self.hook("Stop")["decision"], "block")
         self.spawn("two", [])
@@ -76,8 +79,46 @@ class HookTest(unittest.TestCase):
 
     def test_default_config_and_plugin_data(self):
         (self.home / "config.toml").unlink()
-        self.assertIn("job A,", self.spawn("one", [job("A")]))
+        self.assertIn("job A,", self.spawn("one", [job(c) for c in "ABCD"]))
         self.assertEqual(len(json.loads(self.path.read_text())["workers"]), 3)
+
+    def set_limit(self, count):
+        (self.home / "config.toml").write_text(f"[agents]\nmax_concurrent_threads_per_session={count}\n")
+
+    def test_large_batch_and_hard_limit(self):
+        self.set_limit(5)
+        self.assertIn("5", self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"])
+        for n in range(5):
+            self.spawn(f"agent{n}", [job(c) for c in "ABCDEFG"] if n == 0 else [])
+        for tool in ("spawn_agent", "followup_task", "send_input"):
+            self.assertEqual(self.pre([], tool, "agent0")["permissionDecision"], "deny")
+        self.assertIn("job F,", self.hook("SubagentStop", agent_id="agent4")["reason"])
+        self.assertIn("job G,", self.hook("SubagentStop", agent_id="agent2")["reason"])
+        state = json.loads(self.path.read_text())
+        self.assertEqual(sum("worker" in j for j in state["jobs"].values()), 5)
+
+    def test_raise_limit_and_cross_review_above_three(self):
+        self.set_limit(1)
+        self.spawn("one", [job(c) for c in "ABCD"])
+        self.set_limit(4)
+        for name in ("two", "three", "four"):
+            self.spawn(name, [])
+        for name in ("one", "two", "three", "four"):
+            self.assertEqual(self.hook("SubagentStop", agent_id=name), {})
+        self.assertEqual(self.pre([job("D", "review")], "followup_task", "four")["permissionDecision"], "deny")
+        reply = self.pre([job("D", "review")], "followup_task", "one")
+        self.assertIn("job D, Read-only", reply["updatedInput"]["message"])
+
+    def test_lower_limit_drains_before_refill(self):
+        self.spawn("one", [job(c) for c in "ABCDE"])
+        self.spawn("two", [])
+        self.spawn("three", [])
+        self.set_limit(1)
+        self.assertEqual(self.hook("SubagentStop", agent_id="one"), {})
+        self.assertEqual(self.pre([], "followup_task", "one")["permissionDecision"], "deny")
+        self.assertEqual(self.hook("SubagentStop", agent_id="two"), {})
+        self.assertIn("job D,", self.hook("SubagentStop", agent_id="three")["reason"])
+        self.assertEqual(self.pre([], "followup_task", "two")["permissionDecision"], "deny")
 
     def test_atomic_claim_and_dry_run(self):
         self.pre([job("X")], review_only=True)

@@ -1,7 +1,7 @@
 {
   "name": "rolling-slots",
-  "version": "0.1.0",
-  "description": "Refill up to three Codex workers and follow GitHub pull requests, CI and reviews in the background.",
+  "version": "0.2.0",
+  "description": "Refill a configurable pool of Codex workers and wake the parent on GitHub PR, CI and review changes.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "interface": {

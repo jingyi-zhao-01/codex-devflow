@@ -18,13 +18,14 @@ MCP = "mcp__codex_apps__github_create_pull_request"
 class AsyncPRTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, CODEX_HOME=str(self.home), PLUGIN_DATA=str(self.home), HOME=str(self.home)))
+        self.enterContext(patch.dict(os.environ, CODEX_THREAD_ID="", CODEX_HOME=str(self.home), PLUGIN_DATA=str(self.home), HOME=str(self.home)))
         self.hook = runpy.run_path(str(GATE))["main"]
 
     def pre(self, tool, data):
         event = dict(session_id="test", hook_event_name="PreToolUse", tool_name=tool,
                      tool_input=data, agent_id="worker")
-        response = subprocess.run([GATE], input=json.dumps(event), text=True,
+        response = subprocess.run([GATE.with_name("tool-hook")], input=json.dumps(event), text=True,
+                                  env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                   capture_output=True, check=True)
         return json.loads(response.stdout or "{}").get("hookSpecificOutput", {})
 
@@ -51,7 +52,7 @@ class AsyncPRTests(unittest.TestCase):
         return self.hook(dict(session_id="test", hook_event_name="PostToolUse",
                               tool_name=name, tool_input=args, tool_response=result, **extra))
 
-    @patch("subprocess.run")
+    @patch("subprocess.Popen")
     def test_enqueue_known_successes_only(self, enqueue):
         listener = GATE.with_name("pr-watch")
         with patch.object(Path, "is_file", return_value=True):
@@ -64,10 +65,10 @@ class AsyncPRTests(unittest.TestCase):
             self.post(MCP, {}, {"content": [{"type": "text", "text": json.dumps({"url": URL})}]})
         self.assertEqual(enqueue.call_count, 5)
         for call in enqueue.call_args_list:
-            self.assertEqual(call.args, ([sys.executable, "-I", listener, URL],))
-            self.assertEqual(call.kwargs["timeout"], 3)
+            self.assertEqual(call.args, ([sys.executable, "-I", listener, URL, "--worker"],))
+            self.assertTrue(call.kwargs["start_new_session"])
 
-    @patch("subprocess.run")
+    @patch("subprocess.Popen")
     def test_no_side_effects_from_failed_commands_or_unrelated_output(self, enqueue):
         args = {"cmd": "gh pr create"}
         with patch.object(Path, "is_file", return_value=False):
@@ -89,12 +90,12 @@ class AsyncPRTests(unittest.TestCase):
                 self.post("exec_command", args, value)
         enqueue.assert_not_called()
 
-    @patch("subprocess.run")
+    @patch("subprocess.Popen")
     def test_follow_existing_pr_and_notify_on_change_only(self, launch):
         path = runpy.run_path(str(GATE.with_name("async_pr.py")))["status_path"](URL)
         path.parent.mkdir(parents=True)
         self.post("Bash", {"command": f'python3 -I "{GATE.with_name("pr-watch")}" {URL}'}, str(path))
-        launch.assert_not_called()
+        launch.assert_called_once()
         event = dict(hook_event_name="UserPromptSubmit", session_id="test")
         row = dict(state="OPEN", checked=9999999999, checks=[["untrusted text", "SUCCESS"]])
         path.write_text(json.dumps(row))
@@ -106,6 +107,37 @@ class AsyncPRTests(unittest.TestCase):
         self.assertIsNone(self.hook(event))
         path.write_text(json.dumps(dict(row, decision="CHANGES_REQUESTED")))
         self.assertIn(URL, str(self.hook(event)))
+
+    @patch("subprocess.run")
+    def test_wake_original_threads_only_on_meaningful_changes(self, run):
+        watcher = runpy.run_path(str(GATE.with_name("pr-watch")))
+        path = watcher["pr"]["status_path"](URL)
+        folder = path.with_suffix(".threads")
+        folder.mkdir(parents=True)
+        thread = "00000000-0000-4000-8000-000000000111"
+        (folder / thread).touch()
+        (folder / "ordinary-name").touch()
+        sent = {}
+        row = dict(state="OPEN", sha="a", decision="REVIEW_REQUIRED", reviews=[],
+                   checks=[["untrusted", "IN_PROGRESS"]])
+        def send(**new):
+            row.update(new)
+            watcher["notify"](path, URL, row, sent)
+        send()
+        run.assert_not_called()
+        send(checks=[["untrusted", "FAILURE"]])
+        send(checked=123)
+        send(checks=[["untrusted", "SUCCESS"]])
+        send(reviews=[["CHANGES_REQUESTED", "now"]])
+        send(lastComment="comment-id")
+        send(state="MERGED")
+        send()
+        calls = [c.args[0] for c in run.call_args_list if c.args[0][1] == "queue"]
+        self.assertEqual(len(calls), 5)
+        for argv in calls:
+            self.assertEqual(argv[:6], ["codex", "queue", "--thread", thread, "--resume", "--message"])
+            self.assertNotIn("untrusted", argv[-1])
+            self.assertIn(URL, argv[-1])
 
     def test_background_worker_is_nonblocking_and_deduplicated(self):
         import time
@@ -124,15 +156,39 @@ echo '{"state":"'"$state"'","headRefOid":"123","updatedAt":"now","reviewDecision
 "statusCheckRollup":[{"name":"ci","conclusion":"SUCCESS"}]}'
 """)
         fake.chmod(0o700)
+        fake_codex = self.home / "codex"
+        fake_codex.write_text("""#!/bin/sh
+if test "$1" = queue; then
+  echo "$*" >> "$HOME/messages"
+  for n in 1 2 3 4 5 6 7 8; do
+    test -e "$HOME/release" && exit 0
+    sleep 0.5
+  done
+fi
+""")
+        fake_codex.chmod(0o700)
+        thread = "00000000-0000-4000-8000-000000000112"
         with patch.dict(os.environ, PATH=str(self.home) + os.pathsep + os.environ["PATH"]):
-            notice = self.post("Bash", {"command": "gh pr create"}, URL)
-            self.assertIn("tracking started", str(notice))
+            event = dict(session_id=thread, hook_event_name="PostToolUse", tool_name="Bash",
+                         tool_input={"command": "gh pr create"}, tool_response=URL)
+            result = subprocess.run([GATE.with_name("tool-hook")], input=json.dumps(event), text=True,
+                                    env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
+                                    timeout=2, capture_output=True, check=True)
+            self.assertIn("tracking started", result.stdout)
             path = Path(subprocess.check_output([GATE.with_name("pr-watch"), URL], text=True).strip())
         self.assertFalse((self.home / "closed").exists())
         for _ in range(100):
             if path.exists() and json.loads(path.read_text())["state"] == "MERGED":
                 break
             time.sleep(0.05)
+        # The first wake is still blocked in the fake CLI. Listening must continue.
+        self.assertEqual((self.home / "messages").read_text().count("queue --thread"), 1)
+        (self.home / "release").touch()
+        for _ in range(60):
+            if (self.home / "messages").read_text().count("queue --thread") == 2:
+                break
+            time.sleep(0.05)
+        self.assertEqual((self.home / "messages").read_text().count("queue --thread " + thread), 2)
         row = json.loads(path.read_text())
         self.assertEqual(row["state"], "MERGED")
         self.assertEqual(row["checks"], [["ci", "SUCCESS"]])

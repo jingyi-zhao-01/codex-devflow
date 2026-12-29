@@ -19,6 +19,16 @@ class SlotTest(unittest.TestCase):
         self.plan(workers=["a","b"], invalid=True)
         self.assertEqual(self.plan(dict(id="X", stage="task"), workers=["a"]), {"a": "X"})
 
+    def test_legacy_limit_and_invalid_configuration(self):
+        self.config.write_text("[agents]\nmax_threads=4\n")
+        self.assertEqual(len(self.plan(*(dict(id=c, stage="task") for c in "ABCDE"),
+                                       workers=list("abcd"))), 4)
+        for value in ("0", "-1", "true", '"5"', "2.5"):
+            self.config.write_text(f"[agents]\nmax_concurrent_threads_per_session={value}\n")
+            self.plan(workers=["a"], invalid=True)
+        self.config.write_text("[agents]\nenabled=false\n")
+        self.plan(workers=["a"], invalid=True)
+
     def plan(self, *tasks, workers=("a", "b", "c"), invalid=False):
         result = subprocess.run(
             [Path(__file__).with_name("slots")], text=True, capture_output=True,

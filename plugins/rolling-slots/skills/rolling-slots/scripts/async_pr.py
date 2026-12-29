@@ -1,10 +1,12 @@
 """Recognize direct GitHub CLI commands and successful PR creation hook responses."""
 
+import fcntl
 import hashlib
 import json
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -116,6 +118,30 @@ def status_path(url):
     return Path.home() / ".local/state/codex-rolling-slots" / (key + ".json")
 
 
+THREAD = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+def listen(url, session=None):
+    if not URL.fullmatch(url) or not shutil.which("gh"):
+        raise ValueError("Expected a GitHub PR URL and gh on PATH")
+    path = status_path(url)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if session and THREAD.fullmatch(session):
+        subscribers = path.with_suffix(".threads")
+        subscribers.mkdir(mode=0o700, exist_ok=True)
+        (subscribers / session).touch()
+    # Transfer the lock to the listener. Never wait for another listener or GitHub.
+    with path.with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return path
+        subprocess.Popen([sys.executable, "-I", WATCH, url, "--worker"],
+                         start_new_session=True, cwd=Path.home(), pass_fds=(lock.fileno(),),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return path
+
+
 def updates(folder):
     for marker in folder.glob("*.watch"):
         url, _, previous = marker.read_text().partition("\n")
@@ -130,6 +156,7 @@ def updates(folder):
             row = dict(state="STALE")
         digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
         if digest == previous:
+            marker.touch()
             continue
         marker.write_text(url + "\n" + digest)
         # Only trusted instructions and a validated URL enter the model context.
@@ -157,23 +184,19 @@ def observe(event, folder):
     directory = folder / (event["session_id"] + ".prs")
     messages = []
     url = created_url(event) if kind == "PostToolUse" else None
-    manual = False
     if kind == "PostToolUse" and tool in SHELL and not url:
         parts = commands(args)
         if len(parts) == 1 and parts[0][:-1] in ([str(WATCH)], ["python3", "-I", str(WATCH)]):
             candidate = parts[0][-1]
             if URL.fullmatch(candidate) and str(status_path(candidate)) in str(event.get("tool_response")):
-                url, manual = candidate, True
+                url = candidate
     if url and WATCH.is_file():
         try:
-            if not manual:
-                subprocess.run([sys.executable, "-I", WATCH, url], check=True, timeout=3,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            path = status_path(url)
+            path = listen(url, event["session_id"])
             directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             (directory / (path.stem + ".watch")).write_text(url)
             messages.append(f"Background tracking started for {url}. Snapshot will appear at {path}.")
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             messages.append(f"Background PR listener failed to start. Retry {WATCH} {url}.")
     messages.extend(updates(directory))
     if messages:

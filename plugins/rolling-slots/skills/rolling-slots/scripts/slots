@@ -25,13 +25,17 @@ def worker_limit():
     limit = agents.get("max_concurrent_threads_per_session", agents.get("max_threads", 3))
     if not agents.get("enabled", True) or type(limit) is not int or limit < 1:
         raise ValueError("Rolling slots needs enabled agents and a positive worker limit")
-    return min(3, limit)
+    return limit
 
 
 def plan(workers, tasks):
     limit = worker_limit()
     if not isinstance(workers, list) or not 1 <= len(workers) <= limit:
         raise ValueError(f"Expected 1 to {limit} available Codex workers")
+    return allocate(workers, tasks, limit)
+
+
+def allocate(workers, tasks, limit):
     idle = set(map(name, workers))
     if "root" in idle or len(idle) != len(workers) or any(not re.fullmatch(r"[a-z0-9_]+", w) for w in idle):
         raise ValueError("Expected distinct short worker names")
@@ -68,6 +72,11 @@ def plan(workers, tasks):
         else:
             ready[stage][key] = candidates
 
+    # Retain existing identities for fixes and reviews when the limit drops.
+    capacity = limit - (len(workers) - len(idle))
+    if capacity <= 0:
+        return {}
+
     # Rematch a flexible reviewer when a later task needs that specific worker.
     assigned = {}
     candidates_by_id = {key: choices for stage in ready.values() for key, choices in stage.items()}
@@ -83,7 +92,7 @@ def plan(workers, tasks):
         return False
 
     for key in candidates_by_id:
-        if len(assigned) == len(idle):
+        if len(assigned) >= min(capacity, len(idle)):
             break
         place(key, set())
     return assigned

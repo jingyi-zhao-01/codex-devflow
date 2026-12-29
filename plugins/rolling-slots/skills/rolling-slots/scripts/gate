@@ -10,7 +10,6 @@ import sys
 import tempfile
 import time
 
-observe_pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))["observe"]
 allocator = runpy.run_path(str(Path(__file__).with_name("slots")))
 home = Path(os.environ.get("PLUGIN_DATA") or os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 dispatch = {"spawn_agent", "followup_task", "send_input"}
@@ -63,11 +62,16 @@ def enqueue(state, message):
 
 
 def schedule(state, first=None):
+    limit = allocator["worker_limit"]()
+    pool = state["workers"]
+    # Allocate only as many identities as jobs could use, plus a separate reviewer.
+    for index in range(len(pool), min(limit, len(state["jobs"]) + 1)):
+        pool[chr(97 + index) if index < 26 else f"slot{index + 1}"] = {}
     workers = sorted(state["workers"], key=lambda w: "agent" not in state["workers"][w])
     if first:
         workers.remove(first)
         workers.insert(0, first)
-    return allocator["plan"](workers, list(state["jobs"].values()))
+    return allocator["allocate"](workers, list(state["jobs"].values()), limit)
 
 
 def claim(state, worker, key):
@@ -220,22 +224,28 @@ def handle(event, state, kind, tool):
 def main(event):
     kind = event["hook_event_name"]
     if kind == "SessionStart" and not event.get("agent_id"):
+        try:
+            limit = allocator["worker_limit"]()
+        except ValueError:
+            return
         return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext":
-                "Rolling Slots is available. When delegation is authorized, use the rolling-slots "
+                f"Rolling Slots has a hard cap of {limit} workers per session. When delegation is authorized, use the rolling-slots "
                 "skill for independent tasks and cross-review. Keep simple work local. Follow GitHub "
                 "PR checks and reviews in the background with that skill. " + format_hint}}
     tool = re.sub(r"^(?:multi_agent_v[12]|collaboration)[._]*", "", event.get("tool_name", ""))
     session = event["session_id"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", session), "Invalid Codex session")
     folder = home / "rolling-slots"
-    notice = observe_pr(event, folder)
-    if notice:
-        return notice
+    if kind in ("UserPromptSubmit", "PreToolUse", "PostToolUse") and tool not in dispatch | cancel:
+        observe_pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))["observe"]
+        notice = observe_pr(event, folder)
+        if notice:
+            return notice
     path = folder / (session + ".json")
     if kind == "PreToolUse" and tool not in dispatch | cancel | {"send_message", "resume_agent", "spawn_agents_on_csv"}:
         if event.get("agent_id") or tool == "list_agents":
             return
-    if kind == "UserPromptSubmit":
+    if kind == "UserPromptSubmit" or (kind == "PostToolUse" and tool not in dispatch | cancel):
         return
     if not path.exists():
         # Ordinary Codex sessions opt in only with a rolling batch.
@@ -248,16 +258,27 @@ def main(event):
     with (folder / (session + ".lock")).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if path.exists():
-            state = json.loads(path.read_text())
+            previous = path.read_text()
+            state = json.loads(previous)
         else:
-            slots = allocator["worker_limit"]()
-            state = {"workers": {w: {} for w in "abc"[:slots]}, "jobs": {}}
-        before = json.dumps(state)
+            previous = None
+            state = {"workers": {}, "jobs": {}}
         result = handle(event, state, kind, tool)
-        if not event.get("review_only") and before != json.dumps(state):
-            with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
-                json.dump(state, f)
-            os.replace(f.name, path)
+        if event.get("review_only"):
+            return result
+        snapshot = json.dumps(state)
+        if snapshot == previous:
+            return result
+        pending = path.with_suffix(".pending")
+        jobs = state["jobs"].values()
+        free = sum("worker" in j for j in jobs) < len(state["workers"])
+        if free and any("worker" not in j and j["stage"] in allocator["PRIORITY"] for j in jobs):
+            pending.touch()
+        else:
+            pending.unlink(missing_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
+            f.write(snapshot)
+        os.replace(f.name, path)
         return result
 
 
