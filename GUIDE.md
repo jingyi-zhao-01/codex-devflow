@@ -180,6 +180,10 @@ PR 订阅时立即检查一次。默认的 `eager` 收到事件就复查，最�
 每轮重读分支列表，设为 `[]` 可停止。到达 `timeout_hours` 后退出，下次项目内提示可重新启动。
 状态文件位于 `~/.local/state/codex-rolling-slots/branches/`。
 
+例如，项目合入 `dev` 时，将 `[watch]` 下的 `branches` 设为 `["dev"]`。合并后只要 GitHub Actions
+在 `dev` 上实际运行，即使没有订阅原 PR，分支监听器也能发现新失败。监听配置不会改变工作流触发条件。
+合并前需订阅该 PR，`pr_base_branches = ["dev"]` 只过滤已订阅的 PR。PR 评论属于监听范围，独立 GitHub Issue 不在范围内。
+
 ### CI/CD 失败唤醒
 
 在项目根目录的 `.devflow.toml` 中声明以下开关，默认均为 `true`。例如，只关掉分支恢复通知可以这样写。

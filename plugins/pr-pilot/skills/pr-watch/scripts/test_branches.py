@@ -42,6 +42,15 @@ class BranchTests(unittest.TestCase):
         self.assertFalse(matches("Main", patterns))
         self.assertFalse(matches("main", []))
 
+    def test_post_merge_failure_on_configured_branch(self):
+        self.config.write_text('[watch]\nbranches=["dev"]\npr_base_branches=["dev"]')
+        policy = BRANCH["pace"]["settings"](self.home)
+        self.assertTrue(policy["wake"]["branch_failure"])
+        runs = [FAIL, dict(FAIL, headBranch="dev", event="pull_request", databaseId=43),
+                dict(FAIL, headBranch="dev", event="push", databaseId=44)]
+        self.assertEqual(BRANCH["changes"](runs, policy["watch"]["branches"], 100, {}),
+                         [("failure", 44, 1)])
+
     def test_only_new_failures_and_recovery(self):
         latest = {}
         def changes(*runs):

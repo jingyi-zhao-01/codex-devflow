@@ -193,6 +193,23 @@ in. No Codex credentials belong on the runner. The listener retries a
 failed queue request while it is running. A wake may use model quota.
 It grants no permission to push, rerun a deployment or merge.
 
+For a project that merges into dev, use this in its .devflow.toml.
+
+    [watch]
+    branches = ["dev"]
+    pr_base_branches = ["dev"]
+
+    [wake]
+    branch_failure = true
+    pr_checks = true
+
+Before merge, pr_base_branches filters PRs you already follow. It does
+not discover other open PRs. After merge, branches covers GitHub Actions
+runs on dev even if nobody subscribed to the PR. The project must run
+a workflow on dev, for example on push. A branch subscription does not
+create a workflow or change its triggers. Keep the local listener online.
+PR comments are tracked. Standalone GitHub Issues are not subscribed.
+
 Filtering CodeRabbit Feedback
 -----------------------------
 
