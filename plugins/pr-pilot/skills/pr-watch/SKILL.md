@@ -35,8 +35,9 @@ no permission to edit, reply, resolve, push or merge.
 
 When asked to advance a PR, use only the skill for the verified blocker.
 Use `$pr-pilot:ci-fix` for failing checks, `$pr-pilot:review-fix` for review
-findings, `$pr-pilot:conflict-fix` for conflicts and `$pr-pilot:pr-merge` for
-final verification. No worker pool is required. For a watch-only request,
+findings including unresolved outdated discussions, `$pr-pilot:conflict-fix`
+for conflicts and `$pr-pilot:pr-merge` for final verification.
+No worker pool is required. For a watch-only request,
 report and stop. Keep the existing subscription after an authorized push.
 
 When an issue PR closes or merges, pass the original issue URLs to

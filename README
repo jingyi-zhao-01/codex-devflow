@@ -300,6 +300,19 @@ it at startup. Mixed or uncertain findings, human feedback and requests
 for changes still count. Required checks and unresolved threads still
 block merge. Review text stays out of snapshots and queue messages.
 
+Handling Outdated Discussions
+-----------------------------
+
+GitHub can report CLEAN while an outdated discussion is still open.
+For CLEAN or BLOCKED pull requests the background listener checks up to
+100 threads. A new reply or resolution can wake Codex on the same commit.
+Incomplete data blocks the merge check.
+
+Use review-fix to verify the current code, a regression test and the
+latest replies. If the fix already landed on the PR branch, report the
+evidence. Resolve only a specifically authorized thread, then run the
+merge check again.
+
 Following a Pull Request
 ------------------------
 

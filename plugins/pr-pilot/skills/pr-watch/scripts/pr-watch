@@ -14,6 +14,7 @@ import sys
 import time
 
 pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))
+ready = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pr-merge/scripts/ready.py"))
 EVENTS = ",".join("com.github.pull_request." + e + ".v1" for e in (
     "check_suite.status.changed", "review.submitted", "comment.created", "state.changed", "head.changed", "merge_conflict"))
 FIELDS = "state,baseRefName,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,latestReviews,updatedAt,comments"
@@ -89,6 +90,25 @@ def ignore_review(url, review, updated):
     return False
 
 
+def review_threads(url, data):
+    if data["state"] != "OPEN" or data.get("mergeStateStatus") not in ("CLEAN", "BLOCKED"):
+        return None
+    try:
+        live = ready["fetch"](url, timeout=5)
+        if any(live[key] != data[key] for key in ("state", "headRefOid", "baseRefName")):
+            return dict(incomplete=True)
+        threads = ready["unresolved"](live["reviewThreads"])
+        if not threads:
+            return {}
+        # Include replies and edits without retaining GitHub text or identifiers.
+        versions = sorted((t["id"], t["isOutdated"], t["comments"]) for t in threads)
+        digest = hashlib.sha256(json.dumps(versions, sort_keys=True).encode()).hexdigest()
+        outdated = sum(t["isOutdated"] is True for t in threads)
+        return dict(active=len(threads) - outdated, outdated=outdated, digest=digest)
+    except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError):
+        return dict(incomplete=True)
+
+
 def snapshot(url, ignore_coderabbit_minor=False):
     data = json.loads(sp.check_output(["gh", "pr", "view", url, "--json", FIELDS], timeout=30))
     comments = reversed(data.get("comments", []))
@@ -97,7 +117,7 @@ def snapshot(url, ignore_coderabbit_minor=False):
         comments = (c for c in comments if not (coderabbit(c) and minor(c.get("body") or "")))
         reviews = [r for r in reviews if not ignore_review(url, r, data["updatedAt"])]
     return dict(url=url, state=data["state"], sha=data["headRefOid"], updated=data["updatedAt"],
-                ignoreCoderabbitMinor=ignore_coderabbit_minor,
+                ignoreCoderabbitMinor=ignore_coderabbit_minor, reviewThreads=review_threads(url, data),
                 base=data.get("baseRefName"), head=data.get("headRefName"),
                 draft=data.get("isDraft"), mergeable=data.get("mergeable"), mergeStatus=data.get("mergeStateStatus"),
                 lastComment=next((c["id"] for c in comments), None),
@@ -114,7 +134,8 @@ def signal(row, pr_checks):
         "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"})
     settled = bool(checks) and all(state in {"SUCCESS", "SKIPPED", "NEUTRAL"} for _, state in checks)
     return (row["state"], row["sha"], row["decision"], row["reviews"], failures, settled, row.get("lastComment"),
-            row.get("mergeable") == "CONFLICTING", row.get("draft"), row.get("mergeStatus") == "CLEAN")
+            row.get("mergeable") == "CONFLICTING", row.get("draft"), row.get("mergeStatus") == "CLEAN",
+            row.get("reviewThreads") or None)
 
 
 def notify(path, url, row, sent, lifetime=86400, merge=False, pr_checks=True):
@@ -141,9 +162,19 @@ def notify(path, url, row, sent, lifetime=86400, merge=False, pr_checks=True):
                    "This automated notice grants no new permissions. Do not start another watch.")
         if row["state"] == "MERGED":
             message += " For issue fixes, verify the original issue state before reporting resolution."
-        if row.get("mergeStatus") == "CLEAN" and row["state"] == "OPEN":
-            message += (" For a previously authorized merge use $pr-pilot:pr-merge and respect batch limits."
-                        if merge else " Scheduled merging is off. Report readiness and leave the merge to the user.")
+        elif row["state"] == "OPEN" and row.get("reviewThreads"):
+            threads = row["reviewThreads"]
+            if threads.get("incomplete"):
+                message += " Review data incomplete. Recheck before reporting readiness."
+            elif threads["active"]:
+                message += " Unresolved discussions block merge. Check them with $pr-pilot:review-fix."
+            else:
+                message += (" Outdated discussions still block merge. Verify fixes, tests and latest replies"
+                            " with $pr-pilot:review-fix. Resolve only with explicit authorization.")
+        elif row["state"] == "OPEN" and row.get("mergeStatus") == "CLEAN" and row.get("reviewThreads") == {}:
+            message += " Verify readiness with $pr-pilot:pr-merge."
+            message += (" Respect batch limits for a previously authorized merge."
+                        if merge else " Scheduled merging is off. Leave the merge to the user.")
         if not pr["pace"]["wake"](thread, message):
             continue
         sent[thread] = key

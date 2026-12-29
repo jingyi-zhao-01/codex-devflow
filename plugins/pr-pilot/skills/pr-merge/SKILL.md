@@ -15,8 +15,10 @@ from the target checkout so it loads the project's branch policy.
 python3 -I <skill-directory>/scripts/ready.py URL BASE_BRANCH REVIEWED_SHA
 ```
 
-If blocked, report why and leave tracking active. A clean result does not
-grant permission. Only with existing authorization to merge this PR and
+If blocked, report why and leave tracking active. Even outdated discussions
+block merge. Use `$pr-pilot:review-fix` for authorized follow-up and rerun
+the check after resolution. A clean result does not grant permission.
+Only with existing authorization to merge this PR and
 a repository-approved method, run `gh pr merge URL --match-head-commit REVIEWED_SHA`
 with that method. Honor the repository merge queue. Never bypass protections,
 approve on a person's behalf or enable auto-merge without authorization.

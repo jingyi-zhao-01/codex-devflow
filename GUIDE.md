@@ -305,6 +305,11 @@ PR Pilot 按需加载 `ci-fix`、`review-fix`、`conflict-fix` 和 `pr-merge`。
 数据不全时停止。只有用户明确授权，Codex 才可按仓库策略使用 `--match-head-commit` 合并。
 安装插件本身不会授权写入或启用自动合并。
 
+GitHub 显示 `CLEAN` 时，标记为 `Outdated` 的讨论仍可能未解决。监听器在 `CLEAN`
+或 `BLOCKED` 时检查前 100 条讨论。同一提交上的新回复或讨论解决也能触发唤醒。
+讨论超过 100 条时预检停止。用 `review-fix` 核对当前代码、回归测试和最新回复。
+已修复就报告证据，避免重复改代码。仅在明确授权后逐条解决讨论，随后重新预检。
+
 父代理直接运行 `gh pr create` 或通过支持的 GitHub 连接器创建 PR，钩子识别到返回的
 github.com PR 链接后会自动开始监听。已有 PR 或未识别的命令可按[手动监听步骤][watch]接入。
 

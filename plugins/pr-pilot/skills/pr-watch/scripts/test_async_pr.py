@@ -147,6 +147,49 @@ class AsyncPRTests(unittest.TestCase):
             self.assertIn(URL, argv[-1])
             self.assertIn("$pr-pilot:pr-watch", argv[-1])
 
+    def test_review_thread_wakes(self):
+        watcher = runpy.run_path(str(PR / "pr-watch"))
+        path = watcher["pr"]["status_path"](URL)
+        folder = path.with_suffix(".threads")
+        folder.mkdir(parents=True)
+        (folder / "00000000-0000-4000-8000-000000000111").touch()
+        data = dict(state="OPEN", headRefOid="abc", baseRefName="dev", mergeStateStatus="CLEAN",
+                    reviewDecision="", latestReviews=[], updatedAt="now", statusCheckRollup=[])
+        comment = dict(id="untrusted", updatedAt="now")
+        thread = dict(id="t1", isResolved=False, isOutdated=True, comments=dict(totalCount=1, nodes=[comment]))
+        page = dict(nodes=[thread], pageInfo=dict(hasNextPage=False))
+        wake = Mock(return_value=True)
+        sent = {}
+
+        def send(**changes):
+            live = dict(data, reviewThreads=page, **changes)
+            payload = dict(data=dict(repository=dict(pullRequest=live)))
+            with patch("subprocess.check_output", side_effect=[json.dumps(data), json.dumps(payload)]), \
+                 patch.dict(watcher["pr"]["pace"], wake=wake):
+                row = watcher["snapshot"](URL)
+                self.assertNotIn("untrusted", json.dumps(row))
+                watcher["notify"](path, URL, row, sent, pr_checks=False)
+            return wake.call_args.args[-1]
+
+        self.assertIn("Outdated", send())
+        self.assertNotIn("pr-merge", send())
+        wake.assert_called_once()
+        comment.update(id="reply", updatedAt="later")
+        self.assertIn("review-fix", send())
+        self.assertEqual(wake.call_count, 2)
+        data["mergeStateStatus"] = "BLOCKED"
+        thread["isOutdated"] = False
+        self.assertIn("Unresolved", send())
+        thread["isResolved"] = True
+        self.assertIn("incomplete", send(headRefOid="changed"))
+        data["mergeStateStatus"] = "CLEAN"
+        page["pageInfo"]["hasNextPage"] = True
+        self.assertIn("incomplete", send())
+        page["pageInfo"]["hasNextPage"] = False
+        self.assertIn("pr-merge", send())
+        self.assertIn("Scheduled merging is off", send())
+        self.assertEqual(wake.call_count, 6)
+
     def test_minor_coderabbit_review_filter(self):
         watcher = runpy.run_path(str(PR / "pr-watch"))
         bot = dict(login="coderabbitai[bot]")
