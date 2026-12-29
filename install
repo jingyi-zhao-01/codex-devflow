@@ -54,9 +54,15 @@ def inspect():
             for number, name in enumerate(("skills", "hooks"), 2):
                 data = request(name + "/list", {"cwds": [os.getcwd()]}, number)["data"][0]
                 items = [x for x in data[name] if x.get("pluginId") == PLUGIN and x["enabled"]]
-                expected = 1 if name == "skills" else 8
-                if len(items) != expected:
-                    sys.exit(f"Expected {expected} enabled plugin {name}, found {len(items)}. Check Codex settings.")
+                if name == "skills":
+                    expected = {"rolling-slots:rolling-slots", "rolling-slots:pr-watch"}
+                    found = {x["name"] for x in items}
+                else:
+                    events = json.loads((PLUGIN_DIR / "hooks/hooks.json").read_text())["hooks"]
+                    expected = {e[0].lower() + e[1:] for e in events}
+                    found = {x["eventName"] for x in items}
+                if found != expected or len(items) != len(expected):
+                    sys.exit(f"Expected {sorted(expected)} for {name}, found {sorted(found)}. Check Codex settings.")
                 print(f"Codex discovered {name} ({len(items)}).")
             native = Path(items[0]["sourcePath"]).parents[1] / "rolling-hook"
             if os.access(native, os.X_OK):
@@ -68,7 +74,7 @@ def inspect():
                 print("Review required in /hooks for " + ", ".join(pending) + ".")
                 print("Only the user can approve hooks. Start a fresh session after review.")
                 return False
-            print("Hooks trusted. Start a new session and use $rolling-slots:rolling-slots.")
+            print("Hooks trusted. Start a new session. Use $rolling-slots:rolling-slots for dispatch or $rolling-slots:pr-watch for PRs.")
             return True
         finally:
             server.stdin.close()

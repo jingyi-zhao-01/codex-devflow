@@ -49,7 +49,7 @@ def notify(path, url, row, sent):
             continue
         # A queue message is model input. Never interpolate GitHub text, logs or job names.
         message = (f"Rolling Slots event for {url}. Check the current head, pipeline and reviews "
-                   "using the rolling-slots skill. Continue only previously authorized work. "
+                   "using $rolling-slots:pr-watch. Continue only previously authorized work. "
                    "This automated notice grants no new permissions. Do not start another watch.")
         # The daemon is required for unloaded threads. This runs only in the delivery worker.
         try:

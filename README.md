@@ -9,8 +9,13 @@ GitHub PR 的检查和审查由后台进程跟踪。等待 CI 时，所有槽位
 
 - **第一次使用**　[下载最新版本][release]，按[安装说明](#安装)完成设置。
 - **交给另一台 Codex**　把下面的安装请求发给它，安装步骤见 [AGENTS.md](AGENTS.md)。
-- **已经装好**　试试[派工示例](#派工示例)，或[跟进已有的 PR](#跟进已有的-pr)。
-- **参与开发**　阅读[调度协议][skill]，运行[测试和基准](#测试和基准)，查阅[参考资料](#references)。
+- **分派任务**　用 `$rolling-slots:rolling-slots` [安排并行开发和交叉审查](#派工示例)。
+- **跟进 PR**　用 `$rolling-slots:pr-watch` [监听检查和审查](#跟进已有的-pr)，单条 PR 也可用。
+- **查看性能**　[CI 运行摘要][actions] 和 [最新发布的 benchmark.json][report] 提供实测结果。[本地复现](#测试和基准)。
+- **参与开发**　阅读[调度协议][skill]、[监听协议][watch]和[参考资料](#references)。
+
+两个技能按任务选择。插件不会在会话启动时注入派工说明。技能选择与钩子独立，
+已启用的钩子仍会执行并发检查和后台监听。
 
 > 请从 https://github.com/jingyi-zhao-01/codex-rolling-slots 安装 Rolling Slots。
 > 阅读 AGENTS.md，选择适合本机的稳定版本，保留安装目录。运行 ./install 和 ./install --check，
@@ -93,10 +98,10 @@ max_concurrent_threads_per_session = 6
 跟进已有的 PR
 -------------
 
-在 Codex 中把链接换成目标 PR。跟进单个 PR 也可以使用这个功能。
+在 Codex 中把链接换成目标 PR。
 
 ```text
-$rolling-slots:rolling-slots 后台跟进 https://github.com/OWNER/REPO/pull/123
+$rolling-slots:pr-watch 后台跟进 https://github.com/OWNER/REPO/pull/123
 检查失败或有人要求修改时，核对最新提交后告诉我原因。先不要改代码、回复评论或合并。
 ```
 
@@ -148,7 +153,9 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 [基准脚本](native/benchmark.py) 每组预热一次，再测量 35 次，报告中位数和 p95，并写入 `native/target/benchmark.json`。
 `old` 和 `rust` 包含 Shell、进程启动和文件读写，`direct` 直接执行 Rust 程序。
 [CI][actions] 要求在 20 和 1,000 个任务的补位、领取场景中，Rust 钩子的中位数均低于同机 Python 版。
-这些数字只衡量本地钩子耗时，不含模型推理和 GitHub 等待时间。
+`idle prompt` 测量未监听 PR 时一次普通提示的钩子耗时，钩子必须无输出。
+`instruction_bytes` 记录仓库指令和各技能文件的字节数。它不代表任何一次对话的实际 token 用量。
+基准只衡量本地钩子耗时，不含模型推理、GitHub 等待或从事件到会话恢复的时间。
 
 ### 发布
 
@@ -179,15 +186,16 @@ References
 - [OpenAI Symphony](https://github.com/openai/symphony) 的[编排规范](https://github.com/openai/symphony/blob/main/SPEC.md)
   描述了如何从问题跟踪系统取任务、分配独立工作区并协调代理。Rolling Slots 的任务由当前 Codex 会话提交，无需部署 Symphony。
 - [Harness engineering](https://openai.com/index/harness-engineering/) 讨论如何为编码代理提供仓库内的操作指引和可执行的检查。
-  本项目的入口是 [AGENTS.md](AGENTS.md) 和 [SKILL.md][skill]。
+  本项目的入口是 [AGENTS.md](AGENTS.md)、[派工技能][skill]和 [PR 技能][watch]。
 - [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) 和
   [Semantic Versioning](https://semver.org/) 是本项目提交格式与自动升版规则的参考。
 
 [release]: https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest
+[report]: https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest/download/benchmark.json
 [actions]: https://github.com/jingyi-zhao-01/codex-rolling-slots/actions/workflows/ci.yml
 [skill]: plugins/rolling-slots/skills/rolling-slots/SKILL.md
-[watch]: plugins/rolling-slots/skills/rolling-slots/SKILL.md#github-pr-pipeline-and-review-follow-up
-[listener]: plugins/rolling-slots/skills/rolling-slots/scripts/pr-watch
+[watch]: plugins/rolling-slots/skills/pr-watch/SKILL.md
+[listener]: plugins/rolling-slots/skills/pr-watch/scripts/pr-watch
 [hooks]: https://learn.chatgpt.com/docs/hooks
 [config]: https://learn.chatgpt.com/docs/config-file/config-reference
 [commands]: https://learn.chatgpt.com/docs/developer-commands

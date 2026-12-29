@@ -36,7 +36,7 @@ def compare(label, original, events, setup=lambda: None):
             start = time.perf_counter_ns()
             outputs = [run(c, p) for c, p in zip(cmds, data)]
             samples.append((time.perf_counter_ns() - start) / 1e6)
-            if label.startswith("shell"):
+            if label in ("shell pre + post", "idle prompt"):
                 assert not any(outputs)
             if label.startswith("refill"):
                 assert b"job 3," in outputs[0] and json.loads(path.read_text())["jobs"]["3"]["worker"] == "a"
@@ -58,6 +58,7 @@ with tempfile.TemporaryDirectory() as temp:
     Path(temp, "config.toml").write_text("[agents]\nmax_concurrent_threads_per_session=3\n")
     path = Path(temp, "rolling-slots/bench.json")
     path.parent.mkdir()
+    compare("idle prompt", [gate], [dict(hook_event_name="UserPromptSubmit", prompt="Hello")])
     shell = dict(tool_name="Bash", tool_input=dict(command="git status"))
     compare("shell pre + post", [tool, tool], [dict(shell, hook_event_name=k) for k in ("PreToolUse", "PostToolUse")])
     for n in (20, 1000):
@@ -73,7 +74,9 @@ with tempfile.TemporaryDirectory() as temp:
                 tool_use_id="next", tool_input=dict(target="a", message="[]"))], lambda: path.write_text(idle))
 
 if len(sys.argv) > 2:
-    report = dict(samples=count, commit=os.getenv("GITHUB_SHA"), results=results)
+    files = [root / "AGENTS.md", *sorted((plugin / "skills").glob("*/SKILL.md"))]
+    sizes = {str(f.relative_to(root)): f.stat().st_size for f in files}
+    report = dict(samples=count, commit=os.getenv("GITHUB_SHA"), results=results, instruction_bytes=sizes)
     Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")
     if summary := os.getenv("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as out:
@@ -84,6 +87,9 @@ if len(sys.argv) > 2:
                 times = " | ".join(f"{m['median_ms']:.3f} / {m['p95_ms']:.3f}" for m in modes.values())
                 ratio = modes["old"]["median_ms"] / modes["rust"]["median_ms"]
                 print(f"| {label} | {times} | {ratio:.2f}× |", file=out)
+            print("\n### Instruction files (bytes on disk)\n", file=out)
+            for name, size in sizes.items():
+                print(f"- `{name}` {size} B", file=out)
     for label, modes in results.items():
         if label.startswith(("refill", "claim")) and modes["rust"]["median_ms"] >= modes["old"]["median_ms"]:
             sys.exit(f"{label} failed the Rust speedup check")

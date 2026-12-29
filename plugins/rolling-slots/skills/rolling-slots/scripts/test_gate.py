@@ -77,6 +77,13 @@ class HookTest(unittest.TestCase):
         for tool in ("resume_agent", "spawn_agents_on_csv", "collaborationsend_message"):
             self.assertEqual(self.pre([], tool)["permissionDecision"], "deny")
 
+    def test_idle_session_has_no_injected_context(self):
+        root = Path(__file__).resolve().parents[3]
+        hooks = json.loads((root / "hooks/hooks.json").read_text())["hooks"]
+        self.assertNotIn("SessionStart", hooks)
+        self.assertEqual(self.hook("UserPromptSubmit", prompt="Hello"), {})
+        self.assertFalse(self.path.parent.exists())
+
     def test_default_config_and_plugin_data(self):
         (self.home / "config.toml").unlink()
         self.assertIn("job A,", self.spawn("one", [job(c) for c in "ABCD"]))
@@ -87,7 +94,6 @@ class HookTest(unittest.TestCase):
 
     def test_large_batch_and_hard_limit(self):
         self.set_limit(5)
-        self.assertIn("5", self.hook("SessionStart")["hookSpecificOutput"]["additionalContext"])
         for n in range(5):
             self.spawn(f"agent{n}", [job(c) for c in "ABCDEFG"] if n == 0 else [])
         for tool in ("spawn_agent", "followup_task", "send_input"):

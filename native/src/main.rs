@@ -118,6 +118,9 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
         .unwrap_or_else(|| codex.clone())
         .join("rolling-slots");
     let base = folder.join(session);
+    if kind == "UserPromptSubmit" && !base.with_extension("prs").try_exists()? {
+        return Ok(Skip);
+    }
     if pre || post {
         if matches!(
             tool,

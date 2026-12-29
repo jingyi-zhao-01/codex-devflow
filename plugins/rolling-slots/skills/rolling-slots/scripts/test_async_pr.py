@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 
 GATE = Path(__file__).with_name("gate")
+PR = GATE.resolve().parents[2] / "pr-watch/scripts"
 URL = "https://github.com/example/test-repo/pull/123"
 MCP = "mcp__codex_apps__github_create_pull_request"
 
@@ -54,7 +55,7 @@ class AsyncPRTests(unittest.TestCase):
 
     @patch("subprocess.Popen")
     def test_enqueue_known_successes_only(self, enqueue):
-        listener = GATE.with_name("pr-watch")
+        listener = PR / "pr-watch"
         with patch.object(Path, "is_file", return_value=True):
             self.post("Bash", {"command": "cd project && gh pr create --fill"}, URL + "\n")
             self.post("exec_command", {"cmd": "gh pr create"}, {"output": URL, "exit_code": 0})
@@ -90,17 +91,20 @@ class AsyncPRTests(unittest.TestCase):
                 self.post("exec_command", args, value)
         enqueue.assert_not_called()
 
-    @patch("subprocess.Popen")
-    def test_follow_existing_pr_and_notify_on_change_only(self, launch):
-        path = runpy.run_path(str(GATE.with_name("async_pr.py")))["status_path"](URL)
+    def test_follow_existing_pr_and_notify_on_change_only(self):
+        path = runpy.run_path(str(PR / "async_pr.py"))["status_path"](URL)
         path.parent.mkdir(parents=True)
-        self.post("Bash", {"command": f'python3 -I "{GATE.with_name("pr-watch")}" {URL}'}, str(path))
+        with patch("subprocess.Popen") as launch:
+            self.post("Bash", {"command": f'python3 -I "{PR / "pr-watch"}" {URL}'}, str(path))
         launch.assert_called_once()
         event = dict(hook_event_name="UserPromptSubmit", session_id="test")
         row = dict(state="OPEN", checked=9999999999, checks=[["untrusted text", "SUCCESS"]])
         path.write_text(json.dumps(row))
         self.assertIsNone(self.hook(dict(event, session_id="other")))
-        notice = str(self.hook(event))
+        notice = subprocess.check_output(
+            [os.environ.get("ROLLING_TEST_BIN", GATE)], input=json.dumps(event), text=True,
+            env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])))
+        self.assertIn("$rolling-slots:pr-watch", notice)
         self.assertIn(URL, notice)
         self.assertNotIn("untrusted text", notice)
         path.write_text(json.dumps(dict(row, checked=9999999998)))
@@ -110,7 +114,7 @@ class AsyncPRTests(unittest.TestCase):
 
     @patch("subprocess.run")
     def test_wake_original_threads_only_on_meaningful_changes(self, run):
-        watcher = runpy.run_path(str(GATE.with_name("pr-watch")))
+        watcher = runpy.run_path(str(PR / "pr-watch"))
         path = watcher["pr"]["status_path"](URL)
         folder = path.with_suffix(".threads")
         folder.mkdir(parents=True)
@@ -138,6 +142,7 @@ class AsyncPRTests(unittest.TestCase):
             self.assertEqual(argv[:6], ["codex", "queue", "--thread", thread, "--resume", "--message"])
             self.assertNotIn("untrusted", argv[-1])
             self.assertIn(URL, argv[-1])
+            self.assertIn("$rolling-slots:pr-watch", argv[-1])
 
     def test_background_worker_is_nonblocking_and_deduplicated(self):
         import time
@@ -175,7 +180,7 @@ fi
                                     env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                     timeout=2, capture_output=True, check=True)
             self.assertIn("tracking started", result.stdout)
-            path = Path(subprocess.check_output([GATE.with_name("pr-watch"), URL], text=True).strip())
+            path = Path(subprocess.check_output([PR / "pr-watch", URL], text=True).strip())
         self.assertFalse((self.home / "closed").exists())
         for _ in range(100):
             if path.exists() and json.loads(path.read_text())["state"] == "MERGED":

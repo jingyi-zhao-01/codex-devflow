@@ -8,6 +8,6 @@
     "displayName": "Rolling Slots",
     "shortDescription": "Rolling development slots and nonblocking PR follow-up",
     "category": "Productivity",
-    "defaultPrompt": ["Use rolling slots for independent tasks and track PR checks and reviews in the background."]
+    "defaultPrompt": ["Use rolling slots for independent tasks.", "Track a GitHub PR in the background."]
   }
 }

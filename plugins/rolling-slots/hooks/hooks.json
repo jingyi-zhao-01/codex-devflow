@@ -1,16 +1,5 @@
 {
   "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -IS \"${PLUGIN_ROOT}/skills/rolling-slots/scripts/gate\"",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
         "hooks": [
@@ -39,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -IS \"${PLUGIN_ROOT}/skills/rolling-slots/scripts/gate\"",
+            "command": "if [ -x \"${PLUGIN_ROOT}/rolling-hook\" ]; then exec \"${PLUGIN_ROOT}/rolling-hook\"; fi\nexec python3 -IS \"${PLUGIN_ROOT}/skills/rolling-slots/scripts/gate\"",
             "timeout": 5
           }
         ]

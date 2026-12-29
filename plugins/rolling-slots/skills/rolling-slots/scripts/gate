@@ -223,21 +223,14 @@ def handle(event, state, kind, tool):
 
 def main(event):
     kind = event["hook_event_name"]
-    if kind == "SessionStart" and not event.get("agent_id"):
-        try:
-            limit = allocator["worker_limit"]()
-        except ValueError:
-            return
-        return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext":
-                f"Rolling Slots has a hard cap of {limit} workers per session. When delegation is authorized, use the rolling-slots "
-                "skill for independent tasks and cross-review. Keep simple work local. Follow GitHub "
-                "PR checks and reviews in the background with that skill. " + format_hint}}
     tool = re.sub(r"^(?:multi_agent_v[12]|collaboration)[._]*", "", event.get("tool_name", ""))
     session = event["session_id"]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", session), "Invalid Codex session")
     folder = home / "rolling-slots"
+    if kind == "UserPromptSubmit" and not (folder / (session + ".prs")).is_dir():
+        return
     if kind in ("UserPromptSubmit", "PreToolUse", "PostToolUse") and tool not in dispatch | cancel:
-        observe_pr = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))["observe"]
+        observe_pr = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pr-watch/scripts/async_pr.py"))["observe"]
         notice = observe_pr(event, folder)
         if notice:
             return notice
