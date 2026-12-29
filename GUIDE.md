@@ -1,7 +1,7 @@
 Jingyi’s DevFlow
 ================
 
-DevFlow 是 Jingyi 在 Codex 中并行开发、跟进 GitHub PR 直到合并的工作流。它包含两个可独立安装的插件。
+Jingyi’s DevFlow 是一套有明确主张、可按项目配置的 Codex 开发工作流。它包含两个可独立安装的插件。
 
 Rolling Slots 按并发上限分配任务，默认每个会话最多 3 个子代理。
 PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤醒原会话。等待 CI 和审查期间不占用子代理槽位。
@@ -10,6 +10,7 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 --------
 
 - **第一次使用**　[下载 0.5.0 或更新版本][release]，按[安装说明](#安装)完成设置。
+- **配置项目**　将 [devflow.example.toml](devflow.example.toml) 复制到目标仓库根目录，命名为 `.devflow.toml`。已有配置时按需修改。
 - **交给另一台 Codex**　把下面的安装请求发给它，安装步骤见 [AGENTS.md](AGENTS.md)。
 - **分派任务**　用 `$rolling-slots:rolling-slots` [安排并行开发和交叉审查](#派工示例)。
 - **跟进 PR**　用 `$pr-pilot:pr-watch` [监听检查和审查](#跟进已有的-pr)，单条 PR 也可用。
@@ -150,7 +151,8 @@ production = "main"
 
 ### 按项目设置 PR 节奏
 
-DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制到其他项目即可复用。
+入门示例 [devflow.example.toml](devflow.example.toml) 最多使用 2 个槽位，每 10 分钟检查一次已订阅的 PR。
+本仓库的 [`.devflow.toml`](.devflow.toml) 使用 3 个槽位，按 GitHub 事件跟进 PR。下表列出本仓库的配置。
 在目标仓库运行 `/安装目录/install --doctor` 查看配置。插件从工作目录向上查找到 Git 根目录，
 使用最近的配置文件。缺省时不限制新建 PR，合并调度关闭。
 

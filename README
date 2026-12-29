@@ -1,16 +1,20 @@
 Jingyi’s DevFlow
 ================
 
-DevFlow is Jingyi’s workflow for parallel development and pull request
-follow-up in Codex. It ships as two independent plugins.
+Jingyi’s DevFlow is an opinionated, configurable development workflow for Codex.
+It ships as two independent plugins.
 
 * Rolling Slots assigns the next ready task to the first free worker.
 * PR Pilot watches GitHub in the background and can wake the original
   session when an issue changes, CI fails or a PR needs attention.
 
-A PR waiting for CI uses no worker slot. With your permission, Codex
-can investigate a failure, test a fix and push it to the PR branch
-while other workers continue their tasks.
+Opinionated in workflow, flexible in policy, strict in execution.
+
+Waiting for CI leaves workers free to code. Each project sets its
+worker limit, PR targets and follow-up schedule in .devflow.toml.
+With your permission, Codex can test a fix and push it to the PR
+branch. Project settings never grant permission to write or merge.
+Start with devflow.example.toml or see Project Configuration below.
 
 Quick Start
 -----------
@@ -41,6 +45,23 @@ To install the scheduler alone, substitute rolling-slots for pr-pilot.
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
 * Nightly builds for testing
   https://github.com/jingyi-zhao-01/codex-devflow/releases
+
+Configure Your Project
+----------------------
+
+From your project's root, point DEVFLOW at the installation directory.
+If you already have a .devflow.toml, edit it instead of copying.
+
+    DEVFLOW=/path/to/codex-devflow
+    cp -i "$DEVFLOW/devflow.example.toml" .devflow.toml
+    "$DEVFLOW/install" --doctor
+
+The example caps workers at two and checks subscribed PRs every ten
+minutes. Change slots to raise or lower the cap. Set mode = "eager"
+for event-driven checks. Run --doctor again to see the effective values.
+
+Without a project file, PR Pilot uses eager checks. PR creation limits,
+branch monitoring, issue monitoring and scheduled merges are off.
 
 Essential Documentation
 -----------------------
@@ -85,49 +106,61 @@ This example allows up to six workers per session.
 Start a new session after changing the user limit. The lower of the user
 and project limits applies. This repository still uses three slots.
 
-Pacing Pull Requests
---------------------
+Project Configuration
+---------------------
 
-This is the .devflow.toml used to develop DevFlow. Copy it to the root
-of another repository to use the same limits.
+This is the .devflow.toml checked into the root of this repository.
+Both plugins use the nearest .devflow.toml from the working directory
+up to the Git root. Omitted settings use their defaults.
+
+    # Project policy. Run ./install --doctor here to see effective values.
+    # These settings grant no permission to push, resolve threads or merge.
 
     [dispatch]
-    slots = 3
+    slots = 3  # Max workers per session. A lower Codex limit wins.
 
     [branches]
-    production = "main"
+    production = "main"  # Topic PR target in a single-branch project.
+    # development = "dev"  # Route topic PRs here and releases to main.
 
     [pull_requests]
-    max_open = 10
-    max_per_hour = 6
-    min_interval_seconds = 300
+    # Count attempts, including failures, per repository on this machine.
+    max_open = 10              # Defer new PRs at this count, drafts included.
+    max_per_hour = 6           # Rolling 60-minute window.
+    min_interval_seconds = 300 # Five minutes between attempts. 0 removes the gap.
 
     [watch]
-    mode = "eager"
-    interval_seconds = 300
-    branches = ["main"]
-    poll_interval_seconds = 60
-    timeout_hours = 24
+    mode = "eager"         # GitHub events, or "interval" for a fixed cadence.
+    interval_seconds = 300 # Only used for PRs in interval mode.
+    branches = ["main"]    # Standalone Actions runs. [] disables this watch.
+    poll_interval_seconds = 60  # Branches, issues, capacity and PR fallback.
+    timeout_hours = 24          # Lifetime of each listener or capacity wait.
+    # Optional filters apply only to PRs already being followed.
+    # pr_base_branches = ["main"]
+    # pr_head_branches = ["feature/*", "fix/*"]
 
     [wake]
-    branch_failure = true
-    branch_recovery = true
-    pr_checks = true
+    branch_failure = true   # Wake on new failures on watched branches.
+    branch_recovery = true  # Wake when the same workflow succeeds again.
+    pr_checks = true        # Wake when subscribed PR checks fail or finish.
 
     [issues]
-    enabled = true
-    resolve = true
+    enabled = true  # Watch new and updated issues.
+    resolve = true  # Use issue-resolve. Set false for reports only.
+    # numbers = [42, 57]  # Omit for all issues. [] disables issue watching.
 
     [review]
+    # Silence confirmed Minor and Nitpick feedback from CodeRabbit.
+    # Unresolved discussions still block the merge check.
     ignore_coderabbit_minor = true
 
     [merge]
-    enabled = false
-    interval_seconds = 600
-    max_per_batch = 2
+    enabled = false        # Scheduled merges require explicit permission.
+    interval_seconds = 600 # Rolling ten-minute window when enabled.
+    max_per_batch = 2      # Maximum merge attempts per window.
 
-Run the installer's --doctor command from the target repository to see
-the effective settings. Without a project file, PR pacing is off.
+Pacing Pull Requests
+--------------------
 
 * Creation. PR Pilot admits up to six attempts per rolling hour, at
   least five minutes apart. Failed attempts count. At ten open PRs,

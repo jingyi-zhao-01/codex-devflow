@@ -1,34 +1,45 @@
+# Project policy. Run ./install --doctor here to see effective values.
+# These settings grant no permission to push, resolve threads or merge.
+
 [dispatch]
-slots = 3
+slots = 3  # Max workers per session. A lower Codex limit wins.
 
 [branches]
-production = "main"
+production = "main"  # Topic PR target in a single-branch project.
+# development = "dev"  # Route topic PRs here and releases to main.
 
 [pull_requests]
-max_open = 10
-max_per_hour = 6
-min_interval_seconds = 300
+# Count attempts, including failures, per repository on this machine.
+max_open = 10              # Defer new PRs at this count, drafts included.
+max_per_hour = 6           # Rolling 60-minute window.
+min_interval_seconds = 300 # Five minutes between attempts. 0 removes the gap.
 
 [watch]
-mode = "eager"
-interval_seconds = 300
-branches = ["main"]
-poll_interval_seconds = 60
-timeout_hours = 24
+mode = "eager"         # GitHub events, or "interval" for a fixed cadence.
+interval_seconds = 300 # Only used for PRs in interval mode.
+branches = ["main"]    # Standalone Actions runs. [] disables this watch.
+poll_interval_seconds = 60  # Branches, issues, capacity and PR fallback.
+timeout_hours = 24          # Lifetime of each listener or capacity wait.
+# Optional filters apply only to PRs already being followed.
+# pr_base_branches = ["main"]
+# pr_head_branches = ["feature/*", "fix/*"]
 
 [wake]
-branch_failure = true
-branch_recovery = true
-pr_checks = true
+branch_failure = true   # Wake on new failures on watched branches.
+branch_recovery = true  # Wake when the same workflow succeeds again.
+pr_checks = true        # Wake when subscribed PR checks fail or finish.
 
 [issues]
-enabled = true
-resolve = true
+enabled = true  # Watch new and updated issues.
+resolve = true  # Use issue-resolve. Set false for reports only.
+# numbers = [42, 57]  # Omit for all issues. [] disables issue watching.
 
 [review]
+# Silence confirmed Minor and Nitpick feedback from CodeRabbit.
+# Unresolved discussions still block the merge check.
 ignore_coderabbit_minor = true
 
 [merge]
-enabled = false
-interval_seconds = 600
-max_per_batch = 2
+enabled = false        # Scheduled merges require explicit permission.
+interval_seconds = 600 # Rolling ten-minute window when enabled.
+max_per_batch = 2      # Maximum merge attempts per window.
