@@ -155,7 +155,7 @@ up to the Git root. Omitted settings use their defaults.
     ignore_coderabbit_minor = true
 
     [merge]
-    enabled = false        # Scheduled merges require explicit permission.
+    enabled = true         # Scheduled merges require explicit permission.
     interval_seconds = 600 # Rolling ten-minute window when enabled.
     max_per_batch = 2      # Maximum merge attempts per window.
 
@@ -167,9 +167,11 @@ Pacing Pull Requests
   including drafts, it defers creation so you can work on the backlog.
 * Waiting. PR Pilot checks capacity in the background and can wake the
   parent session to retry. It never replays a write command.
-* Merging. Scheduled merges are off here. With enabled = true, Codex
-  still needs explicit permission to merge. These settings admit at
-  most two merge attempts in any ten-minute window.
+* Merging. This repository enables scheduled merges. When a watched PR
+  is ready, Codex can merge the verified commit with explicit permission.
+  PR Pilot allows two attempts per rolling ten minutes. Eager mode
+  controls when to check a PR. The listener reads merge.enabled at
+  startup. GitHub auto-merge is optional.
 
 Sessions on the same machine and OS account share limits per GitHub
 repository. Use one direct gh pr create or gh pr merge command per tool
