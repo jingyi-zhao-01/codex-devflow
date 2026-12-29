@@ -1,0 +1,99 @@
+Rolling Slots for Codex
+=======================
+
+Rolling Slots is a Codex plugin that gives each idle worker the next
+available task. It follows GitHub pull requests in the background so that
+workers can keep coding while checks and reviews are pending.
+
+Quick Start
+-----------
+
+* Get the latest release
+  https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest
+* Install from a checkout or unpacked release with ./install
+* Review the plugin in /hooks and start a new Codex session
+* Check the installation with ./install --check
+
+Essential Documentation
+-----------------------
+
+* Installation, configuration and examples in Chinese
+  https://github.com/jingyi-zhao-01/codex-rolling-slots/blob/main/GUIDE.md
+* Instructions for coding agents in AGENTS.md
+* Worker dispatch in plugins/rolling-slots/skills/rolling-slots/SKILL.md
+* Pull request tracking in plugins/rolling-slots/skills/pr-watch/SKILL.md
+
+
+Who Are You?
+============
+
+Using Codex
+-----------
+
+You need Python 3.11 or later, GitHub CLI signed in to github.com, and
+a Codex CLI with plugins, hooks and support for codex queue --resume.
+The Linux x86_64 release includes the Rust executable.
+
+To try rolling dispatch, open this repository in Codex and ask it to
+check four independent parts of the project.
+
+    $rolling-slots:rolling-slots Check the installer, scheduler, PR
+    listener and release workflow in parallel. Report findings only.
+
+By default three workers can run at once. When one finishes, it can take
+the fourth task without waiting for the other two. To change the limit,
+edit the agents section of ~/.codex/config.toml and start a new session.
+
+    [agents]
+    max_concurrent_threads_per_session = 6
+
+Following a Pull Request
+------------------------
+
+Replace the example URL with the pull request you want to follow.
+
+    $rolling-slots:pr-watch Follow https://github.com/OWNER/REPO/pull/123
+    and tell me if a check fails or a reviewer requests changes.
+
+The listener reads GitHub events and can wake the original Codex session.
+A wake-up can consume model quota. The listener does not post comments,
+push commits or merge pull requests.
+
+Developing Rolling Slots
+------------------------
+
+The Rust scheduler lives in native/src/schedule.rs. The Python fallback
+shares its queue and file locks. See GUIDE.md for the test commands.
+
+Build the native hook and run the local benchmarks from the project root.
+
+    cargo build --manifest-path native/Cargo.toml --release --locked
+    python3 native/benchmark.py 35 native/target/benchmark.json
+
+Each run measures local hook latency, including worker assignment and
+refill with queues of 20 and 1,000 tasks. The report gives the median
+and 95th percentile. It excludes model inference and GitHub wait time.
+
+* CI runs and benchmark summaries
+  https://github.com/jingyi-zhao-01/codex-rolling-slots/actions
+* Latest release measurements
+  https://github.com/jingyi-zhao-01/codex-rolling-slots/releases/latest/download/benchmark.json
+
+
+References
+==========
+
+* OpenAI Codex, the host for the plugin
+  https://github.com/openai/codex
+* Codex hooks and configuration
+  https://learn.chatgpt.com/docs/hooks
+  https://learn.chatgpt.com/docs/config-file/config-reference
+* GitHub CLI, used to read pull request state
+  https://cli.github.com/manual/gh_pr_view
+
+For background on agent orchestration and repository design, see the
+Symphony specification and OpenAI's account of harness engineering.
+Rolling Slots runs in an existing Codex session without a Symphony service.
+
+* https://github.com/openai/symphony/blob/main/SPEC.md
+* https://openai.com/index/harness-engineering/
