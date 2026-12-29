@@ -176,11 +176,12 @@ production = "main"
 | `issues.resolve` | true | 启用修复流程，其他仓库默认只报告，仍需用户授权 |
 | `issues.numbers` | 未设置 | 省略时订阅全部 Issue，指定编号时仅订阅对应 Issue，空数组停用 |
 | `review.ignore_coderabbit_minor` | true | 仅忽略 CodeRabbit 的 Minor 和 Nitpick，其他项目缺省为 false |
-| `merge.enabled` | false | 启用后按原有授权推进可合并的 PR，仍需复核 SHA 和分支保护 |
+| `merge.enabled` | true | 本仓库启用合并调度，其他项目默认关闭。仍需明确授权并复核 SHA 和分支保护 |
 | `merge.interval_seconds` | 600 | 已授权合并的滚动时间窗口 |
 | `merge.max_per_batch` | 2 | 启用后每个窗口最多放行 2 次合并尝试 |
 
 数字用正整数，只有新建间隔可为 0。项目配置不会授予 GitHub 写权限。合并调度关闭时仍可按用户明确指示手动合并。
+PR 监听器在启动时读取 `merge.enabled`。`eager` 控制检查时机。经授权后，Codex 可在预检通过后直接合并，无需开启 GitHub 自动合并。
 使用直接的 `gh pr create`、`gh pr merge` 或支持的 GitHub 连接器，每次工具调用只提交一项写操作。
 分叉仓库请显式传 `-R OWNER/REPO`。限速不覆盖任意脚本、其他机器、网页、普通 `git push` 或外部自动化。
 

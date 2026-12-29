@@ -40,6 +40,6 @@ resolve = true  # Use issue-resolve. Set false for reports only.
 ignore_coderabbit_minor = true
 
 [merge]
-enabled = false        # Scheduled merges require explicit permission.
+enabled = true         # Scheduled merges require explicit permission.
 interval_seconds = 600 # Rolling ten-minute window when enabled.
 max_per_batch = 2      # Maximum merge attempts per window.
