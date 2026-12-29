@@ -66,6 +66,7 @@ jobs:
           export PR_TEST_BIN="$PWD/codex-rolling-slots/native/pr-hook-linux-x86_64"
           cd codex-rolling-slots/plugins/pr-pilot/skills/pr-watch/scripts
           python3 -m unittest -v \
+            test_branches.BranchTests.test_issue_listener \
             test_branches.BranchTests.test_failure_retry_and_recovery \
             test_branches.BranchTests.test_branch_wake_switches \
             test_async_pr.AsyncPRTests.test_wake_original_threads_only_on_meaningful_changes \

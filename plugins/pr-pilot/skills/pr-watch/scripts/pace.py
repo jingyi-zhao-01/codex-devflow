@@ -35,6 +35,7 @@ def settings(cwd=None):
             break
     defaults = {
         "watch": {"mode": "eager", "interval_seconds": 300, "poll_interval_seconds": 60, "timeout_hours": 24},
+        "issues": {"enabled": False, "numbers": None},
         "review": {"ignore_coderabbit_minor": False},
         "wake": {"branch_failure": True, "branch_recovery": True, "pr_checks": True},
         "pull_requests": {"max_open": None, "max_per_hour": None, "min_interval_seconds": None},
@@ -51,6 +52,8 @@ def settings(cwd=None):
                     isinstance(v, str) and re.fullmatch(r"[^\s~^:?\[\\\x00-\x1f\x7f]+", v)
                     and not v.startswith(("-", "/")) and not v.endswith(("/", "."))
                     and not any(x in v for x in ("..", "//", "@{")) for v in value)
+            elif key == "numbers":
+                valid = isinstance(value, list) and all(type(n) is int and n > 0 for n in value)
             elif key == "mode":
                 valid = value in ("eager", "interval")
             elif type(values[key]) is bool:

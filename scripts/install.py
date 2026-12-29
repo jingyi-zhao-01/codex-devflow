@@ -48,9 +48,12 @@ def preflight(names):
     if "pr-pilot" in names:
         pace = runpy.run_path(str(ROOT / "plugins/pr-pilot/skills/pr-watch/scripts/pace.py"))
         watch = {}
+        issues = {}
         try:
             policy = pace["settings"]()
             watch = policy["watch"]
+            issues = policy["issues"]
+            print("GitHub Issues:", issues)
             print("PR creation limits:", {k: v for k, v in policy["pull_requests"].items() if v is not None} or "off")
             print("PR watch:", watch, "Merge pacing:", policy["merge"])
             print("Wake on:", policy["wake"], "Review:", policy["review"])
@@ -63,6 +66,8 @@ def preflight(names):
                 errors.append("Check network and gh auth login --hostname github.com for PR Pilot.")
             if not probe("gh", "pr", "view", "--help", token="mergeStateStatus"):
                 errors.append("Update GitHub CLI for gh pr view --json mergeStateStatus.")
+            if issues.get("enabled") and not probe("gh", "issue", "list", "--help", token="updatedAt"):
+                errors.append("Update GitHub CLI for issue monitoring with gh issue list.")
             if watch.get("branches") and not probe("gh", "run", "list", "--help", token="workflowDatabaseId"):
                 errors.append("Update GitHub CLI for branch monitoring with gh run list.")
             if watch.get("mode") == "eager" and not probe("gh", "event", "listen", "--help", token="--resource"):

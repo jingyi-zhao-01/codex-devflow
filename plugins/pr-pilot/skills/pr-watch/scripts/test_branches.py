@@ -151,3 +151,52 @@ echo "$*" >> "$HOME/notices"
                 except BlockingIOError:
                     time.sleep(.03)
             self.fail("Disabled branch listener did not exit")
+
+    def test_issue_settings_and_deduplication(self):
+        settings = BRANCH["pace"]["settings"]
+        self.assertFalse(settings(self.home)["issues"]["enabled"])
+        for value in ("enabled=1", "numbers=3", "numbers=[0]", "numbers=[true]", "typo=true"):
+            self.config.write_text("[issues]\n" + value)
+            with self.assertRaises(ValueError):
+                settings(self.home)
+        latest = {}
+        item = dict(number=7, updatedAt="2099-01-01T00:00:00Z")
+        rows = [item, item, dict(item, number=8), dict(item, number=True),
+                dict(item, number="attack"), dict(item, number=3, updatedAt="1970-01-01T00:00:01Z")]
+        changes = BRANCH["issue_changes"]
+        with patch("subprocess.check_output", return_value=json.dumps(rows)):
+            self.assertEqual(changes("example/test", [7], 100, latest), [7])
+            self.assertEqual(changes("example/test", None, 100, latest), [8])
+            self.assertEqual(changes("example/test", None, 100, latest), [])
+        with patch("subprocess.check_output", return_value=json.dumps([dict(item, updatedAt="2099-01-02T00:00:00Z")])):
+            self.assertEqual(changes("example/test", None, 100, latest), [7])
+
+    def test_issue_listener(self):
+        self.config.write_text("[watch]\npoll_interval_seconds=1\n[issues]\nenabled=true\nnumbers=[7]")
+        (self.home / "items").write_text(json.dumps([
+            dict(number=n, updatedAt="2099-01-01T00:00:00Z", title="do not send this") for n in (7, 8)]))
+        for name, script in [("gh", 'echo "$*" >> "$HOME/queries"\ncat "$HOME/items"'),
+                             ("codex", 'if test "$1" = queue; then echo "$*" >> "$HOME/notices"; fi')]:
+            cli = self.home / name
+            cli.write_text("#!/bin/sh\n" + script)
+            cli.chmod(0o700)
+        event = dict(session_id=THREAD, cwd=str(self.home), hook_event_name="UserPromptSubmit")
+        def hook():
+            return subprocess.check_output([os.environ.get("PR_TEST_BIN", HERE / "tool-hook")],
+                                           input=json.dumps(event), text=True, timeout=5)
+        self.assertIn("issues", hook())
+        self.assertFalse(hook())
+        queries = self.home / "queries"
+        for _ in range(150):
+            if queries.exists() and len(queries.read_text().splitlines()) >= 2:
+                break
+            time.sleep(.03)
+        self.config.write_text("[issues]\nenabled=false")
+        self.assertGreaterEqual(queries.read_text().count("issue list -R example/test"), 2)
+        self.assertNotIn("run list", queries.read_text())
+        message = (self.home / "notices").read_text()
+        self.assertEqual(message.count(f"queue --thread {THREAD} --resume"), 1)
+        self.assertIn("https://github.com/example/test/issues/7", message)
+        self.assertIn("$pr-pilot:issue-watch", message)
+        self.assertNotIn("issues/8", message)
+        self.assertNotIn("do not send this", message)

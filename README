@@ -6,7 +6,7 @@ follow-up in Codex. It ships as two independent plugins.
 
 * Rolling Slots assigns the next ready task to the first free worker.
 * PR Pilot watches GitHub in the background and can wake the original
-  session when CI fails, a reviewer responds or a PR is ready to merge.
+  session when an issue changes, CI fails or a PR needs attention.
 
 A PR waiting for CI uses no worker slot. With your permission, Codex
 can investigate a failure, test a fix and push it to the PR branch
@@ -109,6 +109,9 @@ of another repository to use the same limits.
     branch_recovery = true
     pr_checks = true
 
+    [issues]
+    enabled = true
+
     [review]
     ignore_coderabbit_minor = true
 
@@ -208,7 +211,28 @@ not discover other open PRs. After merge, branches covers GitHub Actions
 runs on dev even if nobody subscribed to the PR. The project must run
 a workflow on dev, for example on push. A branch subscription does not
 create a workflow or change its triggers. Keep the local listener online.
-PR comments are tracked. Standalone GitHub Issues are not subscribed.
+
+Following GitHub Issues
+-----------------------
+
+DevFlow enables issue monitoring here. Other projects opt in by adding
+the following section to .devflow.toml.
+
+    [issues]
+    enabled = true
+    numbers = [42, 57]
+
+Omit numbers for all issues. An empty list or enabled = false stops the
+listener. The next parent prompt in the project starts a background
+listener independent of CI. It uses watch.poll_interval_seconds and
+watch.timeout_hours. Each poll reads the 100 most recently updated
+issues, including closed ones. Updates outside that window can be missed.
+
+New issues and changes to updatedAt wake the original session. Repeated
+snapshots are silent. Old issues do not trigger a backlog on startup.
+Only issue URLs and fixed instructions enter the queue. Use
+$pr-pilot:issue-watch to verify the issue and any existing PR. Publishing
+a fix or replying still requires authorization.
 
 Filtering CodeRabbit Feedback
 -----------------------------

@@ -36,7 +36,7 @@ class PluginTests(unittest.TestCase):
                 self.assertEqual(skills, {"rolling-slots"})
                 self.assertNotIn("UserPromptSubmit", events)
             else:
-                self.assertEqual(skills, {"pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
+                self.assertEqual(skills, {"issue-watch", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
                 self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "UserPromptSubmit"})
 
     def test_preflight_is_scoped(self):

@@ -18,6 +18,9 @@ branch_failure = true
 branch_recovery = true
 pr_checks = true
 
+[issues]
+enabled = true
+
 [review]
 ignore_coderabbit_minor = true
 

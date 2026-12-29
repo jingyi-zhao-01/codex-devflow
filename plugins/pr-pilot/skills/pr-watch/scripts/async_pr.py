@@ -266,12 +266,16 @@ def observe(event, folder):
     if kind == "UserPromptSubmit" and THREAD.fullmatch(event["session_id"]):
         cwd = Path(event.get("cwd") or os.getcwd())
         try:
-            if pace["settings"](cwd)["watch"].get("branches"):
+            policy = pace["settings"](cwd)
+            branches = policy["watch"].get("branches")
+            issues = policy["issues"]["enabled"] and policy["issues"]["numbers"] != []
+            if branches or issues:
                 start = runpy.run_path(str(WATCH.with_name("branches.py")))["start"]
-                if start(cwd, event["session_id"]):
-                    messages.append("PR Pilot started read-only branch CI monitoring for this repository.")
+                for source, enabled in (("branches", branches), ("issues", issues)):
+                    if enabled and start(cwd, event["session_id"], source):
+                        messages.append(f"PR Pilot started read-only monitoring for {source} in this repository.")
         except (OSError, ValueError, subprocess.SubprocessError):
-            messages.append("PR Pilot could not start branch monitoring. Check .devflow.toml and GitHub origin.")
+            messages.append("PR Pilot could not start repository monitoring. Check .devflow.toml and GitHub origin.")
     url = created_url(event) if kind == "PostToolUse" else None
     if kind == "PostToolUse" and tool in SHELL and not url:
         parts = commands(args)

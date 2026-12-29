@@ -139,6 +139,8 @@ DevFlow 自己使用根目录的 [`.devflow.toml`](.devflow.toml)。将它复制
 | `wake.branch_failure` | true | 监听分支的工作流失败、超时、启动失败或要求人工处理时唤醒 |
 | `wake.branch_recovery` | true | 同一分支同一工作流失败后，重试或后续运行成功时唤醒 |
 | `wake.pr_checks` | true | 已订阅 PR 的检查失败或全部完成时唤醒 |
+| `issues.enabled` | true | 启用独立 Issue 订阅，其他仓库默认关闭 |
+| `issues.numbers` | 未设置 | 省略时订阅全部 Issue，指定编号时仅订阅对应 Issue，空数组停用 |
 | `review.ignore_coderabbit_minor` | true | 仅忽略 CodeRabbit 的 Minor 和 Nitpick，其他项目缺省为 false |
 | `merge.enabled` | false | 启用后按原有授权推进可合并的 PR，仍需复核 SHA 和分支保护 |
 | `merge.interval_seconds` | 600 | 已授权合并的滚动时间窗口 |
@@ -182,7 +184,24 @@ PR 订阅时立即检查一次。默认的 `eager` 收到事件就复查，最�
 
 例如，项目合入 `dev` 时，将 `[watch]` 下的 `branches` 设为 `["dev"]`。合并后只要 GitHub Actions
 在 `dev` 上实际运行，即使没有订阅原 PR，分支监听器也能发现新失败。监听配置不会改变工作流触发条件。
-合并前需订阅该 PR，`pr_base_branches = ["dev"]` 只过滤已订阅的 PR。PR 评论属于监听范围，独立 GitHub Issue 不在范围内。
+合并前需订阅该 PR，`pr_base_branches = ["dev"]` 只过滤已订阅的 PR。PR 评论由 PR 监听器处理。
+
+### 订阅 GitHub Issues
+
+```toml
+[issues]
+enabled = true
+numbers = [42, 57]
+```
+
+删除 `numbers` 一行即可订阅全仓库。项目内下一次父会话提示启动独立后台监听器，按
+`watch.poll_interval_seconds` 读取最近更新的 100 条 Issue，包含已关闭的 Issue。
+仅监听启动后新建或 `updatedAt` 变化的 Issue，同一版本去重，轮询窗口之外的更新可能漏报。
+设为 `enabled = false` 在下轮停止。到达 `watch.timeout_hours` 后退出。
+状态位于 `~/.local/state/codex-rolling-slots/issues/`。
+
+队列仅接收已验证的 Issue 链接和固定提示。[`$pr-pilot:issue-watch`](plugins/pr-pilot/skills/issue-watch/SKILL.md)
+核对 Issue 和关联 PR。在已有授权内可转交 `pr-publish`、`pr-watch` 继续跟进。Issue 正文或评论不会授予写入权限。
 
 ### CI/CD 失败唤醒
 
