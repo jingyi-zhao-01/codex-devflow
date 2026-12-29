@@ -19,7 +19,7 @@ class HookTest(unittest.TestCase):
         self.path = self.home / "rolling-slots/test.json"
 
     def hook(self, kind, **data):
-        payload = dict(session_id="test", hook_event_name=kind, tool_use_id="call") | data
+        payload = dict(session_id="test", hook_event_name=kind, tool_use_id="call", cwd=str(self.home)) | data
         script = "tool-hook" if kind in ("PreToolUse", "PostToolUse") else "gate"
         root = Path(__file__).resolve().parents[3]
         result = subprocess.run([os.environ.get("ROLLING_TEST_BIN", Path(__file__).with_name(script))], input=json.dumps(payload),
@@ -91,6 +91,21 @@ class HookTest(unittest.TestCase):
 
     def set_limit(self, count):
         (self.home / "config.toml").write_text(f"[agents]\nmax_concurrent_threads_per_session={count}\n")
+
+    def test_project_cap_only_lowers_user_limit(self):
+        nested = self.home / "src"
+        nested.mkdir()
+        project = self.home / ".devflow.toml"
+        project.write_text("[dispatch]\nslots=1")
+        self.spawn("one", [job("A"), job("B")])
+        self.assertEqual(self.pre([], cwd=str(nested))["permissionDecision"], "deny")
+        self.assertIn("job B,", self.hook("SubagentStop", agent_id="one")["reason"])
+        project.write_text("[dispatch]\nslots=10")
+        self.set_limit(1)
+        self.assertEqual(self.pre([job("C")])["permissionDecision"], "deny")
+        for invalid in ("0", "true", "-1", '"2"'):
+            project.write_text("[dispatch]\nslots=" + invalid)
+            self.assertEqual(self.pre([job("D")], session_id="fresh")["permissionDecision"], "deny")
 
     def test_large_batch_and_hard_limit(self):
         self.set_limit(5)

@@ -26,7 +26,7 @@ class Compatibility(unittest.TestCase):
         self.path.parent.mkdir(mode=0o700)
 
     def invoke(self, command, **event):
-        payload = dict(session_id="session", **event)
+        payload = dict(session_id="session", cwd=str(self.home), **event)
         result = subprocess.check_output(command, input=json.dumps(payload), text=True)
         return json.loads(result or "null")
 
@@ -59,7 +59,7 @@ class Compatibility(unittest.TestCase):
             before = json.dumps(dict(workers=workers, jobs=jobs))
             self.path.write_text(before)
             event = dict(hook_event_name="SubagentStop", agent_id="a")
-            result = reference(dict(session_id="session", **event))
+            result = reference(dict(session_id="session", cwd=str(self.home), **event))
             after = json.loads(self.path.read_text())
             self.path.write_text(before)
             self.assertEqual(self.invoke([BIN], **event), result, i)

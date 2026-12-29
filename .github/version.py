@@ -5,6 +5,9 @@ import re
 import subprocess
 
 
+STABLE = r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}"
+
+
 def next_version(base, messages):
     major, minor, patch = map(int, base.split("."))
     bump = 0
@@ -25,23 +28,30 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).rstrip()
 
 
+def latest_stable():
+    tags = git("tag", "--merged", "HEAD", "--sort=-v:refname").splitlines()
+    return next((t for t in tags if re.fullmatch("v" + STABLE, t)), None)
+
+
+def candidate(ref, current):
+    tag = latest_stable()
+    if not tag:
+        return current
+    if git("rev-list", "-1", tag) == git("rev-parse", ref):
+        return tag[1:]
+    messages = git("log", "--format=%B", "-z", tag + ".." + ref)
+    return next_version(tag[1:], messages.split("\0"))
+
+
 def prepare():
     plugin = Path("plugins/rolling-slots/.codex-plugin/plugin.json")
     current = json.loads(plugin.read_text())["version"]
-    stable = r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}"
-    if not re.fullmatch(stable, current):
+    if not re.fullmatch(STABLE, current):
         raise ValueError("Expected a stable plugin version")
-    tags = git("tag", "--merged", "HEAD", "--sort=-v:refname").splitlines()
-    tag = next((t for t in tags if re.fullmatch("v" + stable, t)), None)
-    version = current
-    if tag:
-        if current != tag[1:]:
-            raise ValueError(f"Expected {tag} in plugin.json. CI manages version bumps.")
-        if git("rev-list", "-1", tag) != git("rev-parse", "HEAD"):
-            messages = git("log", "--format=%B", "-z", tag + "..HEAD")
-            version = next_version(current, messages.split("\0"))
+    version = candidate("HEAD", current)
 
-    for path, prefix in [(plugin, '"version": '),
+    for path, prefix in [(Path("plugins/pr-pilot/.codex-plugin/plugin.json"), '"version": '),
+                         (plugin, '"version": '),
                          (Path("native/Cargo.toml"), '[package]\nname = "rolling-hook"\nversion = '),
                          (Path("native/Cargo.lock"), 'name = "rolling-hook"\nversion = ')]:
         content = path.read_text()
