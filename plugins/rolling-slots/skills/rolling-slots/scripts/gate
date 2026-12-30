@@ -62,16 +62,21 @@ def enqueue(state, message):
 
 
 def schedule(state, cwd, first=None):
-    limit = allocator["worker_limit"](cwd)
+    limit, fresh = allocator["dispatch_policy"](cwd)
     pool = state["workers"]
+    fresh |= any(w.startswith("review_") for w in pool)
     # Allocate only as many identities as jobs could use, plus a separate reviewer.
-    for index in range(len(pool), min(limit, len(state["jobs"]) + 1)):
+    for index in range(sum(not w.startswith("review_") for w in pool), min(limit, len(state["jobs"]) + 1)):
         pool[chr(97 + index) if index < 26 else f"slot{index + 1}"] = {}
-    workers = sorted(state["workers"], key=lambda w: "agent" not in state["workers"][w])
+    jobs = list(state["jobs"].values())
+    if fresh:
+        for w in allocator["reviewer_slots"](jobs, limit):
+            pool.setdefault(w, {})
+    workers = sorted(pool, key=lambda w: "agent" not in pool[w])
     if first:
         workers.remove(first)
         workers.insert(0, first)
-    return allocator["allocate"](workers, list(state["jobs"].values()), limit)
+    return allocator["allocate"](workers, jobs, limit, fresh)
 
 
 def claim(state, worker, key):
@@ -143,7 +148,7 @@ def handle(event, state, kind, tool):
                         job.pop("worker")
                         job.pop("prompt")
                         job["stage"] = "done"
-                if tool != "interrupt_agent":
+                if tool != "interrupt_agent" or target.startswith("review_"):
                     workers[target].clear()
             return
         record = next((r for r in workers.values() if r.get("call") == event["tool_use_id"]), None)
@@ -174,6 +179,9 @@ def handle(event, state, kind, tool):
         job.pop("worker")
         job.pop("prompt")
         job["stage"] = "done"
+        if worker.startswith("review_"):
+            workers[worker].clear()
+            return
         plan = schedule(state, event.get("cwd"), worker)
         if worker in plan:
             return decision(claim(state, worker, plan[worker]) +
@@ -217,6 +225,8 @@ def handle(event, state, kind, tool):
         require(record.get("agent") and identify(state, args.get("target") or args.get("id")) == target, needed(state, plan, True))
     record.update(call=event["tool_use_id"], time=time.time())
     prompt = claim(state, target, plan[target])
+    if target.startswith("review_"):
+        args = dict(args, fork_turns="none")
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
                                    "updatedInput": dict(args, message=prompt)}}
 

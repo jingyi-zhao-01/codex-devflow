@@ -15,6 +15,10 @@ from the target checkout so it loads the project's branch policy.
 python3 -I <skill-directory>/scripts/ready.py URL BASE_BRANCH REVIEWED_SHA
 ```
 
+For external handoffs or `[delivery]`, run this from the owning Codex
+session. Use the verified URL and SHA within 60 seconds for one attempt.
+Repeat the check after a delay. Never take over a publisher's merge.
+
 If blocked, report why and leave tracking active. Even outdated discussions
 block merge. Use `$pr-pilot:review-fix` for authorized follow-up and rerun
 the check after resolution. A clean result does not grant permission.

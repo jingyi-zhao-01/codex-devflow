@@ -35,9 +35,11 @@ struct Project {
 #[serde(deny_unknown_fields)]
 struct Dispatch {
     slots: Option<usize>,
+    #[serde(default)]
+    fresh_reviewer: bool,
 }
 
-fn limit(home: &Path, cwd: Option<&Path>) -> Result<usize> {
+fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
     let config: Config = match fs::read_to_string(home.join("config.toml")) {
         Ok(text) => toml::from_str(&text)
             .map_err(|_| anyhow::anyhow!("Cannot read agents configuration"))?,
@@ -64,7 +66,7 @@ fn limit(home: &Path, cwd: Option<&Path>) -> Result<usize> {
                     .map_err(|_| anyhow::anyhow!("Invalid .devflow.toml or dispatch.slots"))?;
                 let slots = project.dispatch.slots.unwrap_or(n);
                 ensure!(slots > 0, "dispatch.slots must be a positive integer");
-                return Ok(n.min(slots));
+                return Ok((n.min(slots), project.dispatch.fresh_reviewer));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
@@ -73,7 +75,7 @@ fn limit(home: &Path, cwd: Option<&Path>) -> Result<usize> {
             break;
         }
     }
-    Ok(n)
+    Ok((n, false))
 }
 
 enum Outcome {
@@ -243,7 +245,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             if rec.contains_key("agent") {
                 rec.remove("time");
             }
-            match state.next(limit(&codex, e.cwd.as_deref())?, None)? {
+            match state.next(dispatch_policy(&codex, e.cwd.as_deref())?, None)? {
                 Some((w, _)) => Reply(
                     json!({"hookSpecificOutput":{"hookEventName":kind,"additionalContext":state.needed(w,false)}}),
                 ),
@@ -266,7 +268,10 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             job.worker = None;
             job.prompt = None;
             job.stage = "done".into();
-            match state.next(limit(&codex, e.cwd.as_deref())?, Some(w))? {
+            if name.starts_with("review_") {
+                rec.clear();
+            }
+            match state.next(dispatch_policy(&codex, e.cwd.as_deref())?, Some(w))? {
                 Some((w, j)) => Reply(
                     json!({"decision":"block","reason":state.claim(w,j)+"\nInclude prior job results from this turn in your final handoff."}),
                 ),
@@ -274,7 +279,9 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             }
         }
         "Stop" => {
-            let reason = if let Some((w, _)) = state.next(limit(&codex, e.cwd.as_deref())?, None)? {
+            let reason = if let Some((w, _)) =
+                state.next(dispatch_policy(&codex, e.cwd.as_deref())?, None)?
+            {
                 state.needed(w, false)
             } else if state.jobs.values().any(|j| j.worker.is_some()) {
                 "A rolling job is still running. Check native agent status and wait or interrupt if blocked.".into()
@@ -284,7 +291,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             return Ok(Reply(json!({"decision":"block","reason":reason})));
         }
         _ if !dispatch => {
-            if let Some((w, _)) = state.next(limit(&codex, e.cwd.as_deref())?, None)? {
+            if let Some((w, _)) = state.next(dispatch_policy(&codex, e.cwd.as_deref())?, None)? {
                 anyhow::bail!("{}", state.needed(w, false))
             }
             return Ok(Skip);
@@ -297,7 +304,7 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             );
             state.enqueue(message)?;
             let (w, j) = state
-                .next(limit(&codex, e.cwd.as_deref())?, None)?
+                .next(dispatch_policy(&codex, e.cwd.as_deref())?, None)?
                 .context(
                     "No eligible free worker. Wait for completion or use a different reviewer.",
                 )?;
@@ -330,6 +337,9 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
             state.workers[w]["call"] = json!(call.context("Missing call ID")?);
             state.workers[w]["time"] = json!(now);
             let mut updated = args.clone();
+            if state.workers.get_index(w).unwrap().0.starts_with("review_") {
+                updated["fork_turns"] = json!("none");
+            }
             updated["message"] = json!(state.claim(w, j));
             Reply(
                 json!({"hookSpecificOutput":{"hookEventName":kind,"permissionDecision":"allow","updatedInput":updated}}),

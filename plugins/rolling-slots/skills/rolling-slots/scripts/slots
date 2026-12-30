@@ -19,7 +19,7 @@ def name(value):
     return value
 
 
-def worker_limit(cwd=None):
+def dispatch_policy(cwd=None):
     config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
     agents = tomllib.loads(config.read_text()).get("agents", {}) if config.exists() else {}
     limit = agents.get("max_concurrent_threads_per_session", agents.get("max_threads", 3))
@@ -30,25 +30,35 @@ def worker_limit(cwd=None):
         path = directory / ".devflow.toml"
         if path.exists():
             dispatch = tomllib.loads(path.read_text()).get("dispatch", {})
-            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots"}:
-                raise ValueError("Expected [dispatch] with slots in .devflow.toml")
+            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots", "fresh_reviewer"}:
+                raise ValueError("Invalid [dispatch] in .devflow.toml")
+            fresh = dispatch.get("fresh_reviewer", False)
+            if type(fresh) is not bool:
+                raise ValueError("dispatch.fresh_reviewer must be a boolean")
             slots = dispatch.get("slots", limit)
             if type(slots) is not int or not 1 <= slots <= 2**63 - 1:
                 raise ValueError("dispatch.slots must be a positive integer")
-            return min(limit, slots)
+            return min(limit, slots), fresh
         if (directory / ".git").exists():
             break
-    return limit
+    return limit, False
 
 
 def plan(workers, tasks):
-    limit = worker_limit()
+    limit, fresh = dispatch_policy()
     if not isinstance(workers, list) or not 1 <= len(workers) <= limit:
         raise ValueError(f"Expected 1 to {limit} available Codex workers")
-    return allocate(workers, tasks, limit)
+    if fresh:
+        workers = workers + reviewer_slots(tasks, limit)
+    return allocate(workers, tasks, limit, fresh)
 
 
-def allocate(workers, tasks, limit):
+def reviewer_slots(tasks, limit):
+    count = sum(t["stage"] == "review" for t in tasks)
+    return [f"review_{i}" for i in range(min(count, limit))]
+
+
+def allocate(workers, tasks, limit, fresh=False):
     idle = set(map(name, workers))
     if "root" in idle or len(idle) != len(workers) or any(not re.fullmatch(r"[a-z0-9_]+", w) for w in idle):
         raise ValueError("Expected distinct short worker names")
@@ -56,6 +66,8 @@ def allocate(workers, tasks, limit):
         raise ValueError("Expected a list of tasks")
 
     seen = set()
+    developers = [w for w in workers if not w.startswith("review_")] if fresh else workers
+    reviewers = [w for w in workers if w.startswith("review_")] if fresh else workers
     ready = {stage: {} for stage in PRIORITY}
     for task in tasks:
         key, stage = name(task["id"]), task["stage"]
@@ -66,12 +78,12 @@ def allocate(workers, tasks, limit):
             if "worker" in task:
                 raise ValueError(f"{stage} cannot reserve a worker")
             continue
-        candidates = workers
+        candidates = developers
         if stage == "review":
             author = name(task["author"])
             if author not in workers and author != "root":
                 raise ValueError(f"Unknown author for {key}")
-            candidates = [w for w in workers if w != author]
+            candidates = [w for w in reviewers if w != author]
         elif stage == "fix" or "author" in task:
             author = name(task["author"])
             if author not in workers:

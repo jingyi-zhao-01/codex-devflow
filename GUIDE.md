@@ -295,6 +295,34 @@ ignore_coderabbit_minor = true
 PR 监听器启动时读取此项。只有确认全部是 Minor 或 Nitpick 的 CodeRabbit 评论和 `COMMENTED` 审查才静默。
 混合严重度、无法确认完整行内评论、人工评论和明确要求修改的审查仍会跟进。不会自动解决讨论或跳过合并保护。
 
+### 独立审查和交付检查
+
+在已有的 `[dispatch]` 中添加 `fresh_reviewer = true`，每次审查都会新建一个没有继承上下文的代理。
+审查和开发共享并发上限。审查提示里要写明任务、提交和验证方式，原开发者仍负责修复。
+默认允许开发者互审。
+
+严格项目可按需启用以下检查。作业名称、runner 标签和视频制品名称由项目指定。
+
+```toml
+[branches]
+production = "stable"
+development = "integration"
+
+[delivery]
+workflow = "verify.yml"
+jobs = { browser = ["self-hosted", "lab"], lint = [] }
+video_artifact = "demo-{sha}-{attempt}"
+```
+
+`jobs` 和 `video_artifact` 至少选一项。空标签列表允许任意 runner。
+合并前会核对同仓库的最新 `pull_request` 运行、PR、目标分支、提交和本次重跑的结果。
+视频内容由可信工作流检查，插件校验制品元数据。缺失、过期、版本不符或数据不完整都会阻止合并。
+
+外部发布器可使用 [README 中的 JSON 协议](README) 先申请额度，再提交回执。
+同一请求只计一次，已有跟进者保留所有权。暂停时传 `"hold": true`，解除后重新提交回执。
+严格检查和外部移交的 PR 需要在所属会话中运行 `pr-merge`，结果限 60 秒内使用一次。
+配置和回执都不能授权写入。
+
 跟进已有的 PR
 -------------
 

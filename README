@@ -205,6 +205,77 @@ GitHub connector calls locally before reserving capacity. Base edits
 target the normal topic PR destination. The merge preflight checks the
 live PR again. Configure server-side rules separately for other clients.
 
+Independent Reviews and Delivery Checks
+---------------------------------------
+
+By default a developer may review another developer's work. To use a
+new agent for each review, add fresh_reviewer = true to [dispatch].
+The reviewer starts without inherited history and counts toward the
+same worker limit. Give it the task, revision and checks in the prompt.
+Developers can take other work and keep ownership of their fixes.
+
+For a project that targets integration, the following example requires
+two jobs and a video from one trusted GitHub Actions workflow.
+
+    [branches]
+    production = "stable"
+    development = "integration"
+
+    [delivery]
+    workflow = "verify.yml"
+    jobs = { browser = ["self-hosted", "lab"], lint = [] }
+    video_artifact = "demo-{sha}-{attempt}"
+
+Omit [delivery] for the ordinary merge checks. Choose jobs, a video,
+or both. Job names are exact. Each listed runner label must match.
+An empty list accepts any runner. The artifact name can include {sha}
+and {attempt}. The workflow must validate the recording before upload.
+PR Pilot checks the artifact metadata and never downloads the video.
+
+The latest pull_request run on the same repository and head must
+identify this PR and base. Its current attempt must have succeeded.
+Missing, expired, empty, ambiguous or stale evidence blocks the merge.
+Incomplete GitHub data, including pages over 100 entries, blocks it too.
+Use ./install --doctor to inspect the project settings.
+
+External PR Publishers
+----------------------
+
+A trusted local publisher can share the creation limits and hand off
+one PR to Codex. Use this protocol for writes outside the direct gh
+and connector hooks. Run it in the target checkout. Keep the original
+CODEX_THREAD_ID and set DEVFLOW_PUBLISHER to a stable local caller name.
+This name scopes request IDs. Only invoke the adapter from trusted code.
+Never turn arbitrary shell output or PR text into a request.
+
+    adapter=plugins/pr-pilot/skills/pr-publish/scripts/publisher.py
+    python3 -I "$adapter" admit < request.json
+    python3 -I "$adapter" report < receipt.json
+
+Example request.json
+
+    {"id":"slice-1","repo":"org/repo","head":"topic","base":"integration",
+     "sha":"0123456789abcdef0123456789abcdef01234567","owner":"pr-pilot"}
+
+* Only decision "admitted" reserves one attempt, including a failed
+  create. Reconcile a lost response before trying a new ID. The adapter
+  never creates a PR. The caller needs independent permission to do so.
+* A capacity planner can send plan "batch" or "defer" to withhold
+  publication without consuming quota. For a ready batch, submit one
+  "create" request for the combined, tested SHA. Fixed limits still apply.
+* After creation, copy the request to receipt.json and add the "url"
+  field with the full GitHub PR URL. PR Pilot verifies the open PR,
+  repository, head branch, SHA and base against GitHub. Replaying a
+  receipt preserves the existing owner and starts no extra listener.
+* Set owner to "publisher" to keep follow-up there. Use "hold": true
+  in the JSON or the do-not-merge label to pause. Report again after
+  release. An existing subscriber keeps ownership.
+
+For external handoffs and [delivery], pr-merge records one local
+preflight result for the session, PR, SHA and policy. It expires in
+60 seconds. Repeat the check before retrying. No setting or receipt
+grants write permission.
+
 Choosing When to Follow Up
 --------------------------
 
