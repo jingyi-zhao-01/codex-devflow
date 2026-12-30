@@ -45,6 +45,7 @@ class Compatibility(unittest.TestCase):
         reference = runpy.run_path(str(GATE))["main"]
         rng = random.Random(7)
         for i in range(120):
+            (self.home / ".devflow.toml").write_text(f"[dispatch]\nfresh_reviewer={'true' if i % 2 else 'false'}")
             names = list("abcdefgh"[:rng.randint(1, 8)])
             limit = rng.randint(1, 10)
             (self.home / "config.toml").write_text(f"[agents]\nmax_concurrent_threads_per_session={limit}\n")

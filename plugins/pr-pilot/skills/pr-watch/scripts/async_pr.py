@@ -123,7 +123,7 @@ def created_url(event):
 
 
 def status_path(url):
-    key = hashlib.sha256(url.encode()).hexdigest()[:20]
+    key = hashlib.sha256(url.lower().encode()).hexdigest()[:20]
     return Path.home() / ".local/state/codex-rolling-slots" / (key + ".json")
 
 
@@ -139,9 +139,12 @@ def selected(path, session, row):
     return all(pace["matches"](row.get(key), patterns) for key, patterns in rules.items())
 
 
-def listen(url, session=None, cwd=None):
+def listen(url, session=None, cwd=None, *, claiming=False):
     if not URL.fullmatch(url) or not shutil.which("gh"):
         raise ValueError("Expected a GitHub PR URL and gh on PATH")
+    owner = None if claiming else pace["owner"](url)
+    if owner and owner != session:
+        raise ValueError("This PR already has a follow-up owner")
     policy = pace["settings"](cwd)
     path = status_path(url)
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -223,6 +226,7 @@ def write_options(flags):
             match = URL.fullmatch(re.split(r"[?#]", target, 1)[0].rstrip("/"))
             if match:
                 values["pr_repo"] = match[1]
+            values["pr_number"] = match[2] if match else target
             if token == "--":
                 break
             continue
@@ -254,7 +258,8 @@ def write_options(flags):
 def write_request(tool, args):
     if tool in CREATE | MERGE | UPDATE:
         if tool in MERGE:
-            yield "merge", [], {"--match-head-commit": args.get("expected_head_sha")}
+            yield "merge", [], {"--match-head-commit": args.get("expected_head_sha"),
+                                "pr_number": str(args.get("pr_number", args.get("pull_number", "")))}
         else:
             options = {}
             for key in ("base", "head"):
@@ -292,8 +297,29 @@ def throttle(event, tool, args):
             # Editing the base gives no proof of the head for a two-branch release.
             pace["check_route"](policy["branches"], options.get("--base"), options.get("--head"),
                                 action == "create" and not args.get("head_repo"))
-    enabled = {"create": any(policy["pull_requests"].values()), "merge": policy["merge"]["enabled"]}
-    writes = [write for write in writes if enabled.get(write[0])]
+    enabled = {"create": any(policy["pull_requests"].values()),
+               "merge": policy["merge"]["enabled"] or bool(policy["delivery"])}
+
+    def target(words, options):
+        if "pr_repo" in options:
+            return pace["repository"](cwd, options["pr_repo"], [])
+        return pace["repository"](cwd, args.get("repository_full_name"), words)
+
+    def managed(action, words, options):
+        if enabled.get(action) or action != "merge":
+            return enabled.get(action)
+        if not pace["pace_dir"]().exists():
+            return False
+        try:
+            path = pace["ledger"](target(words, options))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            return False
+        state = json.loads(path.read_text()) if path.exists() else {}
+        numbers = state.get("owners", {}).keys() | state.get("holds", {}).keys()
+        number = options.get("pr_number", "")
+        return number in numbers if number.isdigit() else bool(numbers)
+
+    writes = [write for write in writes if managed(*write)]
     if not writes:
         return
     if len(writes) > 1:
@@ -303,11 +329,8 @@ def throttle(event, tool, args):
         sha = options.get("--match-head-commit")
         if not re.fullmatch("[a-fA-F0-9]{40}", sha or "") or "--admin" in options:
             raise ValueError("Use pr-merge with a reviewed, pinned head and no admin bypass")
-    if "pr_repo" in options:
-        repo = pace["repository"](cwd, options["pr_repo"], [])
-    else:
-        repo = pace["repository"](cwd, args.get("repository_full_name"), words)
-    pace["admit"](event, action, repo, policy)
+    repo = target(words, options)
+    pace["admit"](event, action, repo, policy, merge=options if action == "merge" else None)
 
 
 def observe(event, folder):

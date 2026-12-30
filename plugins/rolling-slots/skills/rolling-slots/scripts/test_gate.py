@@ -66,6 +66,39 @@ class HookTest(unittest.TestCase):
         self.assertIn("job A, fix", out["updatedInput"]["message"])
         self.assertIn("job B, Read-only", self.hook("SubagentStop", agent_id="one")["reason"])
 
+    def test_fresh_reviewers_never_take_development_or_another_review(self):
+        (self.home / ".devflow.toml").write_text("[dispatch]\nslots=2\nfresh_reviewer=true")
+        self.spawn("one", [job("A"), job("B")])
+        self.spawn("two", [])
+        for agent in ("one", "two"):
+            self.hook("SubagentStop", agent_id=agent)
+        work = [job("A", "review"), job("B", "review"), job("C")]
+        self.assertEqual(self.pre(work, "followup_task", "two")["permissionDecision"], "deny")
+        out = self.pre(work)["updatedInput"]
+        self.assertEqual(out["fork_turns"], "none")
+        self.assertIn("job A,", out["message"])
+        self.hook("PostToolUse", tool_name="spawn_agent", tool_response=dict(agent_id="fresh"))
+        self.assertIn("job B,", self.spawn("another", []))
+        self.assertEqual(self.pre([], "followup_task", "one")["permissionDecision"], "deny")
+        self.assertEqual(self.hook("SubagentStop", agent_id="fresh"), {})
+        self.assertIn("job C,", self.pre([], "followup_task", "one")["updatedInput"]["message"])
+        self.hook("SubagentStop", agent_id="another")
+        self.hook("SubagentStop", agent_id="one")
+        self.assertEqual(self.pre([job("A", "review")], "followup_task", "fresh")["permissionDecision"], "deny")
+        self.assertIn("job A,", self.spawn("third", [job("A", "review")]))
+        self.assertIn("job B, fix", self.pre([job("B", "fix")], "followup_task", "two")["updatedInput"]["message"])
+
+    def test_developer_refills_while_review_waits(self):
+        (self.home / ".devflow.toml").write_text("[dispatch]\nfresh_reviewer=true")
+        self.spawn("one", [job("A"), job("B")])
+        self.spawn("two", [])
+        self.hook("SubagentStop", agent_id="one")
+        self.spawn("reviewer", [job("A", "review"), job("parent", "review", author="root"), job("C")])
+        self.assertIn("job C,", self.hook("SubagentStop", agent_id="two")["reason"])
+        self.assertIn("job parent,", self.spawn("new-reviewer", []))
+        self.hook("PostToolUse", tool_name="interrupt_agent", tool_input={"target": "new-reviewer"})
+        self.assertIn("job parent,", self.spawn("replacement", [job("parent", "review")]))
+
     def test_no_bypass(self):
         self.assertEqual(self.pre("raw"), {})
         self.assertEqual(self.pre([job("X")], agent_id="child")["permissionDecision"], "deny")

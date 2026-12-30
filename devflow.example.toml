@@ -3,6 +3,7 @@
 
 [dispatch]
 slots = 2  # The Codex user limit still applies.
+# fresh_reviewer = true  # Spawn a new reviewer per task within the same cap.
 
 [watch]
 mode = "interval"  # Use "eager" for GitHub events.
@@ -15,6 +16,14 @@ interval_seconds = 600
 # Route topic PRs to a specific branch.
 # [branches]
 # production = "main"
+# development = "integration"  # Send topic PRs here when set.
+
+# Optional merge requirements for one trusted pull_request workflow.
+# Names and runner labels are exact. Use [] for any runner.
+# [delivery]
+# workflow = "verify.yml"
+# jobs = { browser = ["self-hosted", "lab"], lint = [] }
+# video_artifact = "demo-{sha}-{attempt}"  # Actions artifact from this run.
 
 # Optional: space out PR creation attempts.
 # [pull_requests]

@@ -1,5 +1,5 @@
 """Local admission for GitHub writes. Only the detached waiter contacts GitHub."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 from fnmatch import fnmatchcase
 import hashlib
@@ -76,6 +76,23 @@ def settings(cwd=None):
         if route.get("development") == route["production"]:
             raise ValueError("Use distinct branches in .devflow.toml")
     defaults["branches"] = route
+    delivery = config.get("delivery")
+    if delivery is not None:
+        def text(s):
+            return isinstance(s, str) and s.strip() == s and bool(s)
+
+        if (not isinstance(delivery, dict) or delivery.keys() - {"workflow", "jobs", "video_artifact"}
+                or not text(delivery.get("workflow"))
+                or not re.fullmatch(r"[\w.-]+\.ya?ml", delivery["workflow"])):
+            raise ValueError("Set a workflow filename in [delivery] in .devflow.toml")
+        jobs = delivery.get("jobs", {})
+        if (not isinstance(jobs, dict) or ("jobs" in delivery and not jobs)
+                or not all(text(n) and isinstance(labels, list) and all(map(text, labels))
+                           for n, labels in jobs.items())
+                or ("video_artifact" in delivery and not text(delivery["video_artifact"]))
+                or not (jobs or delivery.get("video_artifact"))):
+            raise ValueError("Expected named jobs with runner labels or video_artifact in [delivery]")
+    defaults["delivery"] = delivery
     return defaults
 
 
@@ -170,23 +187,75 @@ def count_open(repo):
     return count
 
 
-def admit(event, action, repo, policy):
-    directory = Path.home() / ".local/state/codex-rolling-slots/pace"
-    path = directory / (hashlib.sha256(repo.encode()).hexdigest() + ".json")
-    if event.get("review_only"):
-        # Dry runs must not change reservations or launch background work.
-        state = json.loads(path.read_text()) if path.exists() else {}
-        wait = delay(state, action, policy, time.time())
-        if wait == 0:
-            return
-    else:
+def pace_dir():
+    return Path.home() / ".local/state/codex-rolling-slots/pace"
+
+
+def ledger(repo):
+    return pace_dir() / (hashlib.sha256(repo.lower().encode()).hexdigest() + ".json")
+
+
+def owner(url):
+    repo, number = url.removeprefix("https://github.com/").split("/pull/")
+    path = ledger(repo)
+    if path.exists():
+        state = json.loads(path.read_text())
+        return "hold" if number in state.get("holds", {}) else state.get("owners", {}).get(number)
+
+
+def proof(sha, policy, session):
+    return [sha, policy["branches"], policy["delivery"], session]
+
+
+def record_check(url, sha, policy):
+    repo, number = url.removeprefix("https://github.com/").split("/pull/")
+    path = ledger(repo)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with locked(path) as state:
+        session = os.environ.get("CODEX_THREAD_ID")
+        if not session or number in state.get("holds", {}) or state.get("owners", {}).get(number) not in (None, session):
+            raise ValueError("Missing session or another follow-up owner")
+        if sha is None:
+            state.get("verified", {}).pop(number, None)
+        else:
+            state.setdefault("verified", {})[number] = [time.time(), proof(sha, policy, session)]
+
+
+def consume_check(state, merge, policy, session):
+    number = merge.get("pr_number")
+    if not str(number).isdigit() and (state.get("owners") or state.get("holds")):
+        raise ValueError("Specify the PR number or URL")
+    assigned = state.get("owners", {}).get(number)
+    if number in state.get("holds", {}) or (assigned and assigned != session):
+        raise ValueError("Follow-up held or owned by another publisher or session")
+    if assigned or policy["delivery"]:
+        stamp, checked = state.get("verified", {}).pop(number, (0, None))
+        if not 0 <= time.time() - stamp < 60 or checked != proof(merge["--match-head-commit"], policy, session):
+            raise ValueError("Run pr-merge ready.py for this PR, policy and reviewed SHA first")
+
+
+def admit(event, action, repo, policy, request=None, merge=None):
+    path = ledger(repo)
+    directory = path.parent
+    dry = event.get("review_only")
+    if not dry:
         directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with locked(path) as state:
-            now = time.time()
-            wait = delay(state, action, policy, now)
-            if wait == 0:
-                state[action].append(now)
+    # Dry runs must not change reservations or launch background work.
+    snapshot = json.loads(path.read_text()) if dry and path.exists() else {}
+    with nullcontext(snapshot) if dry else locked(path) as state:
+        now = time.time()
+        if merge:
+            consume_check(state, merge, policy, event["session_id"])
+            if not policy["merge"]["enabled"]:
                 return
+        if request and request["id"] in state.get("requests", {}):
+            raise ValueError("Already admitted. Reconcile the original attempt before retrying.")
+        wait = delay(state, action, policy, now)
+        if wait == 0:
+            state[action].append(now)
+            if request:
+                state.setdefault("requests", {})[request["id"]] = request
+            return
     thread = event["session_id"]
     reason = "Checking open PR capacity" if wait is None else f"PR {action} throttled for {int(wait)+1}s"
     if event.get("review_only") or (wait and not THREAD.fullmatch(thread)):

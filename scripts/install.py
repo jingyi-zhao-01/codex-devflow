@@ -42,7 +42,8 @@ def preflight(names):
     if "rolling-slots" in names:
         limits = runpy.run_path(str(ROOT / "plugins/rolling-slots/skills/rolling-slots/scripts/slots"))
         try:
-            print("Rolling worker cap:", limits["worker_limit"]())
+            cap, fresh = limits["dispatch_policy"]()
+            print("Rolling worker cap:", cap, "Fresh reviewer:", fresh)
         except (OSError, ValueError) as error:
             errors.append(f"Fix [agents] in config.toml: {error}")
     if "pr-pilot" in names:
@@ -54,6 +55,7 @@ def preflight(names):
             watch = policy["watch"]
             issues = policy["issues"]
             print("PR routes:", policy["branches"] or "off")
+            print("Delivery checks:", policy["delivery"] or "off")
             print("GitHub Issues:", issues)
             print("PR creation limits:", {k: v for k, v in policy["pull_requests"].items() if v is not None} or "off")
             print("PR watch:", watch, "Merge pacing:", policy["merge"])

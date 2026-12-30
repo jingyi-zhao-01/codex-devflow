@@ -30,4 +30,7 @@ On completion include all results from the turn. For cross-review reuse the
 job ID with stage `review`, revision and checks in the prompt. Only new reviews
 of parent work take `"author":"root"`. Route verified findings back with the
 same ID and stage `fix`, then re-review. The parent fixes its own work.
+With `dispatch.fresh_reviewer`, include full context in the review prompt.
+Each review uses a fresh spawn with no inherited history. Retire finished
+review agents before spawning more if the host has a live agent limit.
 Delegation grants no permission to publish.

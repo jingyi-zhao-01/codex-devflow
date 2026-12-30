@@ -103,16 +103,35 @@ impl State {
     // even if another worker is first in priority order.
     pub fn next(
         &mut self,
-        limit: usize,
+        (limit, fresh): (usize, bool),
         returning: Option<usize>,
     ) -> Result<Option<(usize, usize)>> {
-        for n in self.workers.len()..limit.min(self.jobs.len() + 1) {
+        let developers = self
+            .workers
+            .keys()
+            .filter(|w| !w.starts_with("review_"))
+            .count();
+        let fresh = fresh || developers != self.workers.len();
+        for n in developers..limit.min(self.jobs.len() + 1) {
             let name = if n < 26 {
                 ((b'a' + n as u8) as char).to_string()
             } else {
                 format!("slot{}", n + 1)
             };
             self.workers.insert(name, json!({}));
+        }
+        if fresh {
+            let reviews = self.jobs.values().filter(|j| j.stage == "review").count();
+            for n in 0..limit.min(reviews) {
+                self.workers
+                    .entry(format!("review_{n}"))
+                    .or_insert_with(|| json!({}));
+            }
+            if let Some(w) = returning
+                && self.workers.get_index(w).unwrap().0.starts_with("review_")
+            {
+                return Ok(None);
+            }
         }
         let mut busy = vec![false; self.workers.len()];
         let mut capacity = limit;
@@ -143,7 +162,7 @@ impl State {
                     continue;
                 }
                 seen.fill(false);
-                self.place(i, &idle, &mut assigned, &mut seen);
+                self.place(i, &idle, &mut assigned, &mut seen, fresh);
                 if assigned.len() >= capacity.min(idle.len()) {
                     break 'priority;
                 }
@@ -162,6 +181,7 @@ impl State {
         idle: &[usize],
         assigned: &mut IndexMap<usize, usize>,
         seen: &mut [bool],
+        fresh: bool,
     ) -> bool {
         let job = &self.jobs[j];
         for occupied in [false, true] {
@@ -170,13 +190,16 @@ impl State {
                     continue;
                 }
                 let name = self.workers.get_index(w).unwrap().0;
+                if fresh && (job.stage == "review") != name.starts_with("review_") {
+                    continue;
+                }
                 if let Some(author) = &job.author
                     && (job.stage == "review") == (name == author)
                 {
                     continue;
                 }
                 seen[w] = true;
-                if !occupied || self.place(assigned[&w], idle, assigned, seen) {
+                if !occupied || self.place(assigned[&w], idle, assigned, seen, fresh) {
                     assigned.insert(w, j);
                     return true;
                 }

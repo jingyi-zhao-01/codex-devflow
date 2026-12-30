@@ -155,8 +155,11 @@ def notify(path, url, row, sent, lifetime=86400, merge=False, pr_checks=True):
         return
     state = signal(row, pr_checks)
     key = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+    owner = pr["pace"]["owner"](url)
     for target in path.with_suffix(".threads").glob("*"):
         thread = target.name
+        if owner and owner != thread:
+            continue
         if not pr["THREAD"].fullmatch(thread) or time.time() - target.stat().st_mtime > lifetime:
             continue
         if not pr["selected"](path, thread, row):
