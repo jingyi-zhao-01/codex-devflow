@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ class Versions(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:
             for path in ("native/Cargo.toml", "native/Cargo.lock", "plugins/pr-pilot/.codex-plugin/plugin.json",
+                         "plugins/product-engineer/.codex-plugin/plugin.json",
                          "plugins/rolling-slots/.codex-plugin/plugin.json"):
                 target = Path(tmp, path)
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -28,6 +30,8 @@ class Versions(unittest.TestCase):
             self.assertEqual(stage(), "9.1.2")
             git("commit", "-qm", "fix: example", "--allow-empty")
             self.assertEqual(stage(), "9.1.3")
+            manifest = Path(tmp, "plugins/product-engineer/.codex-plugin/plugin.json")
+            self.assertEqual(json.loads(manifest.read_text())["version"], "9.1.3")
 
     def test_commit_priority(self):
         for messages, expected in [

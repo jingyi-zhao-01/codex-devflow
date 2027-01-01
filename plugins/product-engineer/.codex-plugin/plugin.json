@@ -1,0 +1,14 @@
+{
+  "name": "product-engineer",
+  "version": "0.5.0",
+  "description": "Shape a product idea or a frustrating workflow into a small, testable change.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Product Engineer",
+    "shortDescription": "Explore product decisions one question at a time",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Help me shape a product idea. Ask one question at a time and recommend a direction."
+    ]
+  }
+}
