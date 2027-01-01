@@ -1,7 +1,9 @@
 Jingyi’s DevFlow
 ================
 
-Jingyi’s DevFlow 是一套有明确主张、可按项目配置的 Codex 开发工作流。它包含两个可独立安装的插件。
+Jingyi’s DevFlow 是一套有明确主张、可按项目配置的 Codex 开发工作流。它包含三个可独立安装的插件。
+
+Product Engineer 每次只问一个问题，帮你把模糊的想法收敛成可验收的第一版。
 
 Rolling Slots 按并发上限分配任务，默认每个会话最多 3 个子代理。
 PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤醒原会话。等待 CI 和审查期间不占用子代理槽位。
@@ -9,7 +11,8 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 快速开始
 --------
 
-- **第一次使用**　[下载 0.5.0 或更新版本][release]，按[安装说明](#安装)完成设置。
+- **第一次使用**　[下载最新稳定版][release]，按[安装说明](#安装)完成设置。若发布包还没有 Product Engineer，请使用包含它的源码。
+- **梳理需求**　用 `$product-engineer:product-engineer` [一起确定第一版做什么](#梳理需求)。
 - **配置项目**　将 [devflow.example.toml](devflow.example.toml) 复制到目标仓库根目录，命名为 `.devflow.toml`。已有配置时按需修改。
 - **交给另一台 Codex**　把下面的安装请求发给它，安装步骤见 [AGENTS.md](AGENTS.md)。
 - **分派任务**　用 `$rolling-slots:rolling-slots` [安排并行开发和交叉审查](#派工示例)。
@@ -19,7 +22,7 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 
 技能按任务选择。单装 Rolling Slots 不会启动 PR 监听，单装 PR Pilot 不会接管子代理派工。
 
-> 请从 https://github.com/jingyi-zhao-01/codex-devflow 安装 Jingyi’s DevFlow 的两个插件 Rolling Slots 和 PR Pilot。
+> 请从 https://github.com/jingyi-zhao-01/codex-devflow 安装 Jingyi’s DevFlow 的全部插件。
 > 阅读 AGENTS.md，选择适合本机的稳定版本，保留安装目录。运行 ./install 和 ./install --check，
 > 告诉我当前引擎和并发上限。需要审核钩子时提醒我，由我本人授权。
 
@@ -27,13 +30,14 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 ----
 
 在解压目录或仓库根目录运行以下命令。每个命令都可加 `--doctor` 只检查环境，或加 `--check` 核对已安装的插件。
-不传插件名时保留原来的两项功能。
+不传插件名时安装当前版本包含的全部插件。
 
 | 安装命令 | 功能 | 依赖 |
 | --- | --- | --- |
+| `./install product-engineer` | 交互式梳理产品需求 | Python 3.11+、POSIX、支持插件的 Codex CLI |
 | `./install rolling-slots` | 派工、补位和交叉审查 | Python 3.11+、POSIX、支持插件和钩子的 Codex CLI |
 | `./install pr-pilot` | 监听 PR 和按授权推进合并 | 同样的基础环境、已登录 github.com 的 gh、Codex 队列恢复和守护进程 |
-| `./install` | 两者一起安装 | 以上依赖的并集 |
+| `./install` | 全部安装 | 以上依赖的并集 |
 
 例如在没有 GitHub 登录的机器上，运行 `./install rolling-slots --doctor`，
 通过后运行 `./install rolling-slots`。安装器会在注册插件前报告缺失的必需依赖，不会代装系统软件或修改授权。
@@ -48,14 +52,14 @@ PR Pilot 的本地修复需要 Git，缺少事件接口时后台定期检查。�
 提示旧市场来源冲突时，确认要切换后运行 `codex plugin marketplace remove codex-rolling-slots`，
 再从新目录安装。安装器不会自动移除已有市场。
 
-升级两者请运行 `./install`，再审核钩子并开新会话。旧技能名 `$rolling-slots:pr-watch`
+升级并安装全部插件请运行 `./install`，再审核钩子并开新会话。旧技能名 `$rolling-slots:pr-watch`
 改为 `$pr-pilot:pr-watch`。只装 PR Pilot 时先停用旧版组合插件，避免重复监听。
 已启动的旧监听器可能继续运行至退出。快照沿用原路径。
 
 ### Linux x86_64 安装包
 
 默认下载 Stable。如需 Nightly，从 [Releases](https://github.com/jingyi-zhao-01/codex-devflow/releases) 选择预发布，在 `gh release download` 后添加完整标签。
-在一个空目录中执行。安装包包含两个静态链接的 Rust 程序，校验清单同时覆盖安装包和基准报告。以下默认安装两者，可替换最后一行。
+在一个空目录中执行。安装包包含两个静态链接的 Rust 程序，校验清单同时覆盖安装包和基准报告。以下默认安装全部插件，可替换最后一行。
 
 ```sh
 gh release download -R jingyi-zhao-01/codex-devflow \
@@ -82,9 +86,29 @@ cd codex-devflow &&
 在 Codex 的 [`/hooks`][hooks] 中审核所选插件的钩子，
 然后开一个新会话。手工配置过同名钩子时请避免重复启用。
 
-在安装目录运行对应的检测命令，例如 `./install pr-pilot --check`。每个插件显示 `Installed engine`，Rolling Slots 还显示 `Rolling worker cap`。
+在安装目录运行对应的检测命令，例如 `./install pr-pilot --check`。PR Pilot 和 Rolling Slots 会显示 `Installed engine`，Rolling Slots 还显示 `Rolling worker cap`。
 返回码 0 表示插件已加载、钩子已受信任且所需依赖可用。返回码 2 时，按提示检查
 `/hooks` 或 `gh auth status`。
+
+梳理需求
+--------
+
+[Product Engineer](plugins/product-engineer/skills/product-engineer/SKILL.md) 只提供一个技能，无需审核钩子、登录 GitHub 或配置 `.devflow.toml`。单独安装并检查后，开一个新的 Codex 会话。
+
+```sh
+./install product-engineer --doctor
+./install product-engineer
+./install product-engineer --check
+```
+
+描述一个还没想清楚的需求时，Codex 可能自动选中它。想明确启用时，可以这样说。
+
+> $product-engineer:product-engineer 我总是错过需要我处理的 PR，帮我想清楚第一版应该做什么。
+
+它会先了解现有流程，每轮只问一个问题，等你回答再继续。例如「上次错过的 PR 当时需要你做什么？」
+遇到关键取舍时，它会给出建议和理由。需要体验才能判断时，它会先征求你的同意再做原型。
+最后一起确认第一版的范围、暂时不做的事和验收例子。确认范围后由你决定是否开发。
+明确的修复、已定方案或「跳过探索」会跳过访谈。
 
 派工示例
 --------
@@ -440,7 +464,7 @@ PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 | `fix(hook): handle timeout`、`perf: reduce startup`、`revert: undo change` | 补丁版本 |
 
 其他提交只跑检查。使用 squash 合并时请把类型写进合并提交标题。
-两个插件独立安装、共用版本号。打包时同步两份插件清单和 Cargo 版本。Nightly 包内使用候选稳定版本号，选包时以完整标签区分构建。
+三个插件独立安装、共用版本号。打包时同步三份插件清单和 Cargo 版本。Nightly 包内使用候选稳定版本号，选包时以完整标签区分构建。
 无需手工改版本。发布中断后可在 [Actions][actions] 中重跑失败的任务。
 
 References

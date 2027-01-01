@@ -15,6 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MARKET = "codex-rolling-slots"
 ENGINES = {"rolling-slots": "rolling-hook", "pr-pilot": "pr-hook"}
+PLUGINS = (*ENGINES, "product-engineer")
 
 
 def probe(*command, token=""):
@@ -174,8 +175,9 @@ def inspect(names):
 
     ready = True
     # Older manual installs also watch PRs. Trust belongs to the user.
-    if any(not h.get("pluginId") and "rolling-slots/scripts/gate" in (h.get("command") or "")
-           for h in installed["hooks"]):
+    if ENGINES.keys() & set(names) and any(
+            not h.get("pluginId") and "rolling-slots/scripts/gate" in (h.get("command") or "")
+            for h in installed["hooks"]):
         print("Manual rolling-slots hooks detected. Disable the old gate in /hooks when switching to plugins.")
         ready = False
     if "pr-pilot" in names and any(s["name"] == "rolling-slots:pr-watch" for s in installed["skills"]):
@@ -184,20 +186,23 @@ def inspect(names):
     for name in names:
         source = ROOT / "plugins" / name
         plugin = f"{name}@{MARKET}"
-        events = json.loads((source / "hooks/hooks.json").read_text())["hooks"]
+        events = json.loads((source / "hooks/hooks.json").read_text())["hooks"] if name in ENGINES else {}
         expected = {"skills": {f"{name}:{p.parent.name}" for p in (source / "skills").glob("*/SKILL.md")},
                     "hooks": {e[0].lower() + e[1:] for e in events}}
+        items = {kind: [x for x in installed[kind] if x.get("pluginId") == plugin] for kind in expected}
         for kind, key in (("skills", "name"), ("hooks", "eventName")):
-            items = [x for x in installed[kind] if x.get("pluginId") == plugin]
-            found = {x[key] for x in items}
-            if found != expected[kind] or len(items) != len(found):
+            found = {x[key] for x in items[kind]}
+            if found != expected[kind] or len(items[kind]) != len(found):
                 sys.exit(f"{plugin}: expected {sorted(expected[kind])}, found {sorted(found)}. Check Codex settings.")
-            print(f"{name} enabled {kind}: {', '.join(sorted(found))}")
-        root = Path(items[0]["sourcePath"]).parents[1]
+            if found:
+                print(f"{name} enabled {kind}: {', '.join(sorted(found))}")
+        root = Path(items["skills"][0]["path"]).parents[2]
         manifest = ".codex-plugin/plugin.json"
         version = json.loads((source / manifest).read_text())["version"]
         if json.loads((root / manifest).read_text())["version"] != version:
             sys.exit(f"Update {name} to {version} with ./install {name}.")
+        if name not in ENGINES:
+            continue
         native = root / ENGINES[name]
         if native.exists():
             if not probe(native, "--version", token=f"{native.name} {version}\n"):
@@ -205,7 +210,7 @@ def inspect(names):
             print(f"Installed engine {native.name} {version}")
         else:
             print("Installed engine Python" + (" + jq" if shutil.which("jq") else ""))
-        pending = [h["eventName"] for h in items if h["trustStatus"] not in ("trusted", "managed")]
+        pending = [h["eventName"] for h in items["hooks"] if h["trustStatus"] not in ("trusted", "managed")]
         if pending:
             print(f"Review {name} in /hooks: {', '.join(pending)}")
             ready = False
@@ -214,19 +219,19 @@ def inspect(names):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plugin", choices=[*ENGINES, "all"], nargs="?", default="all")
+    parser.add_argument("plugin", choices=[*PLUGINS, "all"], nargs="?", default="all")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--doctor", action="store_true", help="check requirements without installing")
     mode.add_argument("--check", action="store_true", help="verify an existing installation")
     args = parser.parse_args()
-    names = list(ENGINES) if args.plugin == "all" else [args.plugin]
+    names = PLUGINS if args.plugin == "all" else [args.plugin]
     errors = preflight(names)
     if errors:
         print(*errors, sep="\n", file=sys.stderr)
         return 2 if args.check else 1
     if not args.check:
         check_marketplace()
-        sources = {name: native_plan(name) for name in names}
+        sources = {name: native_plan(name) for name in names if name in ENGINES}
         for name, source in sources.items():
             engine = "Python" + (" + jq" if shutil.which("jq") else "")
             if source:
@@ -240,7 +245,10 @@ def main():
         for name in names:
             sp.run(["codex", "plugin", "add", f"{name}@{MARKET}"], check=True, timeout=60)
     ready = inspect(names)
-    print("Start a fresh session after reviewing hooks. Only the user can approve them.")
+    if ENGINES.keys() & set(names):
+        print("Start a fresh session after reviewing hooks. Only the user can approve them.")
+    elif not args.check:
+        print("Start a fresh session to use Product Engineer.")
     return 2 if args.check and not ready else 0
 
 

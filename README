@@ -2,8 +2,9 @@ Jingyi’s DevFlow
 ================
 
 Jingyi’s DevFlow is an opinionated, configurable development workflow for Codex.
-It ships as two independent plugins.
+It ships as three independent plugins.
 
+* Product Engineer helps you decide what to build, one question at a time.
 * Rolling Slots assigns the next ready task to the first free worker.
 * PR Pilot watches GitHub in the background and can wake the original
   session when an issue changes, CI fails or a PR needs attention.
@@ -19,8 +20,8 @@ Start with devflow.example.toml or see Project Configuration below.
 Quick Start
 -----------
 
-From the root of this checkout or an unpacked release (0.5.0 or later),
-check the environment and install both plugins. Keep this directory.
+From the root of this checkout or an unpacked release, check the
+environment and install all included plugins. Keep this directory.
 Codex uses it as the local plugin marketplace.
 
     ./install --doctor
@@ -40,6 +41,7 @@ Review its hooks before the final check.
     ./install pr-pilot --check
 
 To install the scheduler alone, substitute rolling-slots for pr-pilot.
+For product discovery alone, see Shaping a Feature below.
 
 * Stable downloads
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
@@ -69,6 +71,7 @@ Essential Documentation
 * Installation, configuration and examples in Chinese
   https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md
 * Instructions for coding agents in AGENTS.md
+* Product discovery in plugins/product-engineer/skills/product-engineer/SKILL.md
 * Worker dispatch in plugins/rolling-slots/skills/rolling-slots/SKILL.md
 * Pull request tracking in plugins/pr-pilot/skills/pr-watch/SKILL.md
 
@@ -79,13 +82,36 @@ Who Are You?
 Installing on a New Machine
 ---------------------------
 
-Both plugins need Python 3.11 or later and Codex CLI with plugin and
-hook support on a POSIX system. Linux x86_64 releases include both Rust
-executables. Source installs can fall back to Python.
+The installer needs Python 3.11 or later and Codex CLI with plugin
+support on a POSIX system. Rolling Slots and PR Pilot also need hooks.
+Linux x86_64 releases include both Rust executables. Source installs
+can fall back to Python.
 
 Rolling Slots needs no GitHub access. PR Pilot needs GitHub CLI signed
 in to github.com and a Codex CLI that supports the local daemon and
 queue --resume. Run ./install pr-pilot --doctor to check these first.
+
+Shaping a Feature
+-----------------
+
+Product Engineer is a single skill. It needs no hooks, GitHub access
+or project configuration. From a checkout or release that includes it,
+run these commands and start a new Codex session.
+
+    ./install product-engineer --doctor
+    ./install product-engineer
+    ./install product-engineer --check
+
+Codex can select the skill for a rough idea. To request it explicitly,
+try this prompt.
+
+    $product-engineer:product-engineer I keep missing PRs that need
+    my attention. Help me decide what to build first.
+
+The skill asks one question at a time and waits for your answer.
+It proposes a small first version with an acceptance example. You
+decide whether to build it. Bug fixes, agreed plans and requests to
+skip discovery go straight to the requested work.
 
 Running Parallel Tasks
 ----------------------
@@ -110,8 +136,8 @@ Project Configuration
 ---------------------
 
 This is the .devflow.toml checked into the root of this repository.
-Both plugins use the nearest .devflow.toml from the working directory
-up to the Git root. Omitted settings use their defaults.
+Rolling Slots and PR Pilot use the nearest .devflow.toml from the
+working directory up to the Git root. Omitted settings use their defaults.
 
     # Project policy. Run ./install --doctor here to see effective values.
     # These settings grant no permission to push, resolve threads or merge.
@@ -453,7 +479,7 @@ Upgrading
 ---------
 
 Upgrade in place or run ./install --doctor before switching directories.
-To upgrade both plugins from 0.4, run ./install. Replace
+To upgrade from 0.4 and install all plugins, run ./install. Replace
 $rolling-slots:pr-watch with $pr-pilot:pr-watch. If you only want
 PR Pilot, disable the old combined plugin first. The marketplace
 identifier remains codex-rolling-slots.
@@ -519,7 +545,7 @@ and 95th percentile. It excludes model inference and GitHub wait time.
 References
 ==========
 
-* OpenAI Codex, the host for both plugins
+* OpenAI Codex, the host for all three plugins
   https://github.com/openai/codex
 * Codex hooks and configuration
   https://learn.chatgpt.com/docs/hooks

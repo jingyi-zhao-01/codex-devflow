@@ -25,12 +25,17 @@ class PluginTests(unittest.TestCase):
 
     def test_marketplace_isolation(self):
         plugins = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text())["plugins"]
-        self.assertEqual({p["name"] for p in plugins}, set(INSTALL["ENGINES"]))
+        self.assertEqual({p["name"] for p in plugins}, set(INSTALL["PLUGINS"]))
         for item in plugins:
             plugin = ROOT / item["source"]["path"]
             manifest = json.loads((plugin / ".codex-plugin/plugin.json").read_text())
             self.assertEqual(manifest["name"], item["name"])
             skills = {p.parent.name for p in (plugin / "skills").glob("*/SKILL.md")}
+            if item["name"] == "product-engineer":
+                self.assertEqual(skills, {"product-engineer"})
+                self.assertNotIn("hooks", manifest)
+                self.assertNotIn(item["name"], INSTALL["ENGINES"])
+                continue
             events = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
             if item["name"] == "rolling-slots":
                 self.assertEqual(skills, {"rolling-slots"})
@@ -39,12 +44,24 @@ class PluginTests(unittest.TestCase):
                 self.assertEqual(skills, {"issue-watch", "issue-resolve", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
                 self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "UserPromptSubmit"})
 
+    def test_product_engineer_check_without_hooks(self):
+        skill = dict(name="product-engineer:product-engineer", enabled=True,
+                     pluginId="product-engineer@codex-rolling-slots",
+                     path=str(ROOT / "plugins/product-engineer/skills/product-engineer/SKILL.md"))
+        with patch("subprocess.Popen") as process, patch("signal.signal"):
+            server = process.return_value.__enter__.return_value
+            server.stdout = iter([json.dumps(dict(id=1, result={})),
+                                  json.dumps(dict(id=2, result=dict(data=[dict(skills=[skill])]))),
+                                  json.dumps(dict(id=3, result=dict(data=[dict(hooks=[])])))])
+            self.assertTrue(INSTALL["inspect"](["product-engineer"]))
+
     def test_preflight_is_scoped(self):
         preflight = INSTALL["preflight"]
         with patch.dict("os.environ", CODEX_HOME="/nonexistent"), \
              patch("shutil.which", side_effect=lambda c: None if c == "gh" else c), \
              patch.dict(preflight.__globals__, probe=lambda *cmd, **kw: "queue" not in cmd):
             self.assertFalse(preflight(["rolling-slots"]))
+            self.assertFalse(preflight(["product-engineer"]))
             errors = " ".join(preflight(["pr-pilot"]))
             self.assertIn("gh", errors)
             self.assertIn("queue --resume", errors)
