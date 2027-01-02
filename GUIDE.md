@@ -189,6 +189,18 @@ $rolling-slots:rolling-slots 请并行检查以下四项，只读，不改文件
 
 ### 首次派工
 
+本仓库开启了 `dispatch.auto_delegate = true`。每次父代理收到提示时，`UserPromptSubmit`
+提醒它把可以独立完成的非简单任务一起派发。父代理决定如何拆分，简单检查和有先后依赖的
+步骤可以留在本地。提醒本身不会创建任务、占用槽位或授予权限。
+
+其他项目默认关闭。先升级 Rolling Slots，在 `/hooks` 审核新增钩子，再从项目目录启动新会话。
+在 `[dispatch]` 下设置 `auto_delegate = true`，并在项目的 `AGENTS.md` 中明确要求派工，例如
+
+> 当 `dispatch.auto_delegate` 为 true 且会话允许时，使用 `$rolling-slots:rolling-slots`
+> 把可以独立完成的非简单任务派给子代理。
+
+设为 `false` 或省略此项可关闭提醒，不影响 `mode`。旧版插件无法识别新字段。
+
 本仓库在 `.devflow.toml` 的 `[dispatch]` 中设置了 `mode = "enforced"`。启用 Rolling Slots
 钩子后，首次派工就要用 `spawn_agent` 提交 JSON 任务数组。普通文本派工会被拒绝，
 钩子会提示父代理如何重试。父代理仍可自行完成简单任务。
@@ -251,6 +263,7 @@ production = "main"
 | 配置 | 本仓库 | 行为 |
 | --- | --- | --- |
 | `dispatch.mode` | `"enforced"` | 首次派工就要求提交滚动任务，其他项目默认为 `"opt-in"` |
+| `dispatch.auto_delegate` | true | 提醒父代理主动派工，其他项目默认关闭 |
 | `dispatch.slots` | 3 | 每会话上限，与 Codex 用户上限取较小值 |
 | `pull_requests.max_open` | 10 | 目标仓库全部开放 PR，含草稿，达到上限先处理积压 |
 | `pull_requests.max_per_hour` | 6 | 滚动 60 分钟内最多放行 6 次新建操作 |
@@ -500,7 +513,7 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 [基准脚本](native/benchmark.py) 每组预热一次，再测量 35 次，报告中位数和 p95，并写入 `native/target/benchmark.json`。
 `old` 和 `rust` 包含 Shell、进程启动和文件读写，`direct` 直接执行 Rust 程序。
 [CI][actions] 要求在 20 和 1,000 个任务的补位、领取场景中，Rust 钩子的中位数均低于同机 Python 版。
-`idle prompt` 和 `shell pre + post` 单测 PR Pilot。`slots shell pre`、领取和补位单测 Rolling Slots。
+`idle prompt` 和 `shell pre + post` 单测 PR Pilot。`slots prompt` 测量开启自动派工提醒的耗时。`slots shell pre`、领取和补位单测 Rolling Slots。
 `instruction_bytes` 记录仓库指令和各技能文件的字节数。它不代表任何一次对话的实际 token 用量。
 基准只衡量本地钩子耗时，不含模型推理、GitHub 等待或从事件到会话恢复的时间。
 

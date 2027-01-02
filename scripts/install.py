@@ -44,6 +44,7 @@ def preflight(names):
         limits = runpy.run_path(str(ROOT / "plugins/rolling-slots/skills/rolling-slots/scripts/slots"))
         try:
             cap, fresh, mode = limits["dispatch_policy"]()
+            print("Auto delegation reminder:", limits["project_dispatch"]().get("auto_delegate", False))
             print("Rolling worker cap:", cap, "Fresh reviewer:", fresh, "Dispatch mode:", mode)
         except (OSError, ValueError) as error:
             errors.append(f"Fix [agents] in config.toml or [dispatch] in .devflow.toml: {error}")

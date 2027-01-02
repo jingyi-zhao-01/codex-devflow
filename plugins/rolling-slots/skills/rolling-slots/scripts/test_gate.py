@@ -152,6 +152,36 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.hook("UserPromptSubmit", prompt="Hello"), {})
         self.assertFalse(self.path.parent.exists())
 
+    def test_auto_delegate_only_prompts_the_parent_without_claiming_slots(self):
+        project = self.home / ".devflow.toml"
+        nested = self.home / "src"
+        nested.mkdir()
+        prompt = dict(cwd=str(nested), prompt="private user input")
+        project.write_text('[dispatch]\nmode="enforced"\nauto_delegate=false')
+        self.assertEqual(self.hook("UserPromptSubmit", **prompt), {})
+        project.write_text('[dispatch]\nmode="enforced"\nauto_delegate=true')
+        output = self.hook("UserPromptSubmit", **prompt)["hookSpecificOutput"]
+        self.assertEqual(output["hookEventName"], "UserPromptSubmit")
+        self.assertIn("$rolling-slots:rolling-slots", output["additionalContext"])
+        self.assertNotIn(prompt["prompt"], str(output))
+        self.assertEqual(self.hook("UserPromptSubmit", agent_id="child", **prompt), {})
+        self.assertEqual(self.hook("UserPromptSubmit", review_only=True, **prompt), {})
+        (nested / ".git").mkdir()
+        self.assertEqual(self.hook("UserPromptSubmit", **prompt), {})
+        self.assertFalse(self.path.parent.exists())
+        self.assertEqual(self.pre("plain")["permissionDecision"], "deny")
+        self.assertIn("job A,", self.spawn("one", [job("A")]))
+
+    def test_auto_delegate_respects_disabled_agents_and_validates_booleans(self):
+        project = self.home / ".devflow.toml"
+        project.write_text('[dispatch]\nauto_delegate="true"')
+        self.assertEqual(self.pre([job("A")])["permissionDecision"], "deny")
+        project.write_text('[dispatch]\nauto_delegate=true')
+        self.assertEqual(self.pre("plain"), {})
+        self.assertIn("hookSpecificOutput", self.hook("UserPromptSubmit"))
+        (self.home / "config.toml").write_text("[agents]\nenabled=false")
+        self.assertEqual(self.hook("UserPromptSubmit"), {})
+
     def test_default_config_and_plugin_data(self):
         (self.home / "config.toml").unlink()
         self.assertIn("job A,", self.spawn("one", [job(c) for c in "ABCD"]))

@@ -44,7 +44,7 @@ class PluginTests(unittest.TestCase):
             events = json.loads((plugin / "hooks/hooks.json").read_text())["hooks"]
             if item["name"] == "rolling-slots":
                 self.assertEqual(skills, {"rolling-slots"})
-                self.assertNotIn("UserPromptSubmit", events)
+                self.assertIn("UserPromptSubmit", events)
             else:
                 self.assertEqual(skills, {"docs-sync", "issue-watch", "issue-resolve", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
                 self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "UserPromptSubmit"})

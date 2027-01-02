@@ -47,9 +47,11 @@ struct Dispatch {
     slots: Option<usize>,
     #[serde(default)]
     fresh_reviewer: bool,
+    #[serde(default)]
+    auto_delegate: bool,
 }
 
-fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
+fn agent_limit(home: &Path) -> Result<usize> {
     let config: Config = match fs::read_to_string(home.join("config.toml")) {
         Ok(text) => toml::from_str(&text)
             .map_err(|_| anyhow::anyhow!("Cannot read agents configuration"))?,
@@ -61,8 +63,13 @@ fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
         .max_concurrent_threads_per_session
         .or(a.max_threads)
         .unwrap_or(3);
+    Ok(if a.enabled.unwrap_or(true) { n } else { 0 })
+}
+
+fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
+    let n = agent_limit(home)?;
     ensure!(
-        n > 0 && a.enabled.unwrap_or(true),
+        n > 0,
         "Rolling slots needs enabled agents and a positive worker limit"
     );
     let project = project_dispatch(cwd)?;
@@ -142,6 +149,22 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".codex"));
+    if kind == "UserPromptSubmit" {
+        if agent.is_some()
+            || e.review_only
+            || !project_dispatch(e.cwd.as_deref())?.auto_delegate
+            || agent_limit(&codex)? == 0
+        {
+            return Ok(Skip);
+        }
+        return Ok(Reply(json!({"hookSpecificOutput": {
+            "hookEventName": kind,
+            "additionalContext": concat!(
+                "When permitted, use $rolling-slots:rolling-slots to delegate independent, ",
+                "non-trivial tasks together. Keep simple or sequential work local."
+            )
+        }})));
+    }
     let folder = env::var_os("PLUGIN_DATA")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)

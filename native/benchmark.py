@@ -42,6 +42,8 @@ def compare(label, original, events, setup=lambda: None, *, pr=False):
             samples.append((time.perf_counter_ns() - start) / 1e6)
             if label in ("shell pre + post", "idle prompt", "slots shell pre"):
                 assert not any(outputs)
+            if label == "slots prompt":
+                assert b"$rolling-slots:rolling-slots" in outputs[0]
             if label.startswith("refill"):
                 assert b"job 3," in outputs[0] and json.loads(path.read_text())["jobs"]["3"]["worker"] == "a"
             if label.startswith("claim"):
@@ -70,6 +72,8 @@ with tempfile.TemporaryDirectory() as temp:
     shell = dict(tool_name="Bash", tool_input=dict(command="git status"))
     compare("shell pre + post", [pr_tool, pr_tool], [dict(shell, hook_event_name=k) for k in ("PreToolUse", "PostToolUse")], pr=True)
     compare("slots shell pre", [tool], [dict(shell, hook_event_name="PreToolUse")])
+    Path(temp, ".devflow.toml").write_text("[dispatch]\nauto_delegate=true\n")
+    compare("slots prompt", [gate], [prompt])
     for n in (20, 1000):
         jobs = {str(i): dict(id=str(i), stage="task", prompt="check " + str(i)) for i in range(n)}
         for i, worker in enumerate("abc"):

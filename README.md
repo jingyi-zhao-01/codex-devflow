@@ -266,6 +266,21 @@ from the first delegation (dispatch.mode = "enforced"). The hook rejects
 plain requests and tells the parent how to retry with spawn_agent.
 The parent can still work locally.
 
+This repository also sets dispatch.auto_delegate = true. On each parent
+prompt, UserPromptSubmit reminds Codex to delegate independent work.
+The parent decides what to split. Simple checks can stay local. The
+reminder grants no permissions and starts no workers on its own.
+
+To opt in elsewhere, upgrade Rolling Slots, review UserPromptSubmit in
+/hooks and start a new session in your project. Set auto_delegate = true
+under [dispatch] and add this instruction to the project's AGENTS.md:
+
+    When dispatch.auto_delegate is true, delegate independent, non-trivial
+    tasks to subagents with $rolling-slots:rolling-slots where permitted.
+
+Omit auto_delegate or set it to false to turn off the reminder. This
+setting is independent of dispatch.mode. Older plugins reject the new key.
+
 Other projects default to "opt-in". Ordinary delegation passes through
 until the first rolling batch. Once a session has a queue, it stays
 managed even after the queue drains. Upgrade Rolling Slots before
@@ -286,6 +301,7 @@ working directory up to the Git root. Omitted settings use their defaults.
 
     [dispatch]
     mode = "enforced"  # Require a rolling batch from the first delegation.
+    auto_delegate = true  # Prompt the parent to delegate independent work.
     slots = 3  # Max workers per session. A lower Codex limit wins.
 
     [branches]

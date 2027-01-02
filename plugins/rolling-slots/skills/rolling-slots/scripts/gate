@@ -241,7 +241,15 @@ def main(event):
     if kind == "PreToolUse" and tool not in dispatch | cancel | {"send_message", "resume_agent", "spawn_agents_on_csv"}:
         if event.get("agent_id") or tool == "list_agents":
             return
-    if kind == "UserPromptSubmit" or (kind == "PostToolUse" and tool not in dispatch | cancel):
+    if kind == "UserPromptSubmit":
+        if event.get("agent_id") or event.get("review_only"):
+            return
+        if allocator["project_dispatch"](event.get("cwd")).get("auto_delegate") and allocator["agent_limit"]():
+            return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": (
+                "When permitted, use $rolling-slots:rolling-slots to delegate independent, "
+                "non-trivial tasks together. Keep simple or sequential work local.")}}
+        return
+    if kind == "PostToolUse" and tool not in dispatch | cancel:
         return
     if not path.exists():
         if kind != "PreToolUse" or tool not in dispatch | {"send_message", "resume_agent", "spawn_agents_on_csv"}:

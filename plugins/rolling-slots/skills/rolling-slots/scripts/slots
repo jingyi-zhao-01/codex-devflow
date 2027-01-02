@@ -19,11 +19,16 @@ def name(value):
     return value
 
 
-def dispatch_policy(cwd=None):
+def agent_limit():
     config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
     agents = tomllib.loads(config.read_text()).get("agents", {}) if config.exists() else {}
     limit = agents.get("max_concurrent_threads_per_session", agents.get("max_threads", 3))
-    if not agents.get("enabled", True) or type(limit) is not int or limit < 1:
+    return limit if agents.get("enabled", True) and type(limit) is int and limit > 0 else 0
+
+
+def dispatch_policy(cwd=None):
+    limit = agent_limit()
+    if not limit:
         raise ValueError("Rolling slots needs enabled agents and a positive worker limit")
     dispatch = project_dispatch(cwd)
     fresh = dispatch.get("fresh_reviewer", False)
@@ -41,10 +46,12 @@ def project_dispatch(cwd=None):
         path = directory / ".devflow.toml"
         if path.exists():
             dispatch = tomllib.loads(path.read_text()).get("dispatch", {})
-            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots", "fresh_reviewer", "mode"}:
+            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots", "fresh_reviewer", "mode", "auto_delegate"}:
                 raise ValueError("Invalid [dispatch] in .devflow.toml")
             if dispatch.get("mode", "opt-in") not in ("opt-in", "enforced"):
                 raise ValueError('dispatch.mode must be "opt-in" or "enforced"')
+            if type(dispatch.get("auto_delegate", False)) is not bool:
+                raise ValueError("dispatch.auto_delegate must be a boolean")
             return dispatch
         if (directory / ".git").exists():
             break

@@ -23,6 +23,17 @@
         "matcher": "^(multi_agent_v[12]|collaboration)?[._]*(spawn_agent|followup_task|send_input|interrupt_agent|close_agent|stop_agent)$"
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"${PLUGIN_ROOT}/rolling-hook\" ]; then exec \"${PLUGIN_ROOT}/rolling-hook\"; fi\nexec python3 -IS \"${PLUGIN_ROOT}/skills/rolling-slots/scripts/gate\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "SubagentStart": [
       {
         "hooks": [

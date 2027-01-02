@@ -5,6 +5,11 @@ description: Dispatch independent Codex tasks to bounded worker slots, refill th
 
 # Dispatch rolling work
 
+With `dispatch.auto_delegate` enabled, delegate independent, non-trivial
+tasks to subagents as soon as their inputs are ready. Keep dependent
+steps local until their prerequisites finish. Never split work just
+to fill slots or duplicate a job on a repeated notification.
+
 Only the parent delegates, when authorized. Keep simple work local. Queue
 independent, ready work together. Separate concurrent writes with worktrees.
 Keep external waits out of the queue. Respect lower project and user limits.

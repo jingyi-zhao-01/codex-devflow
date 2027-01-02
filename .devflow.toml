@@ -6,6 +6,7 @@ superpowers = true  # Full install only. Set false to leave Superpowers alone.
 
 [dispatch]
 mode = "enforced"  # Require a rolling batch from the first delegation.
+auto_delegate = true  # Prompt the parent to delegate independent work.
 slots = 3  # Max workers per session. A lower Codex limit wins.
 
 [branches]
