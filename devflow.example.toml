@@ -35,3 +35,14 @@ interval_seconds = 600
 # Optional: report issue updates without starting a fix.
 # [issues]
 # enabled = true
+
+# Optional PR documentation checks. Also wire check.py into CI (see README).
+# [documentation]
+# enabled = true          # Off by default.
+# trigger = "before_pr"   # Or "ci_only".
+# mode = "on_change"      # Or "always" to ignore the paths filter.
+# paths = ["src/*", "cli/*"]  # Defaults to ["*"]. * matches slashes.
+# readme = "auto"         # "auto", "suggest" or "off".
+# guide = "auto"          # "auto", "suggest" or "off".
+# agents = "suggest"      # "suggest" or "off".
+# require_check = true    # Default false reports missing updates without blocking.

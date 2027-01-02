@@ -55,6 +55,7 @@ def preflight(names):
             policy = pace["settings"]()
             watch = policy["watch"]
             issues = policy["issues"]
+            print("Documentation:", policy["documentation"])
             print("PR routes:", policy["branches"] or "off")
             print("Delivery checks:", policy["delivery"] or "off")
             print("GitHub Issues:", issues)

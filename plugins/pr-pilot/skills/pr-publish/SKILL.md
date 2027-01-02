@@ -7,7 +7,12 @@ description: Deliver authorized local changes through a GitHub pull request and 
 
 Confirm the intended repository, base and push destination, including any
 fork. Inspect the working tree, the commits and the full diff against the
-remote base. Leave unrelated work and credentials out. Run project checks.
+remote base. Leave unrelated work and credentials out.
+
+When [documentation] is enabled with the default before_pr trigger,
+use [$pr-pilot:docs-sync](../docs-sync/SKILL.md) on the final topic
+commits against the verified base before publishing or updating a PR.
+Run project checks after any edits.
 
 Use a topic branch. With [branches], target development when configured,
 otherwise production. Without [branches], follow the project's policy.

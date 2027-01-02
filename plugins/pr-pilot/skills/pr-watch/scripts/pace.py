@@ -46,13 +46,29 @@ def settings(cwd=None):
         "pull_requests": {"max_open": None, "max_per_hour": None, "min_interval_seconds": None},
         "merge": {"enabled": False, "interval_seconds": 600, "max_per_batch": 2},
     }
+    docs_options = {
+        "trigger": ("before_pr", "ci_only"),
+        "mode": ("on_change", "always"),
+        "readme": ("auto", "suggest", "off"),
+        "guide": ("auto", "suggest", "off"),
+        "agents": ("suggest", "off"),
+    }
+    defaults["documentation"] = {
+        "enabled": False, "require_check": False, "paths": ["*"],
+        **{key: choices[0] for key, choices in docs_options.items()},
+    }
     for section, values in defaults.items():
         options = config.get(section, {})
         allowed = values.keys() | BRANCH_KEYS if section == "watch" else values.keys()
         if not isinstance(options, dict) or options.keys() - allowed:
             raise ValueError(f"Invalid [{section}] in .devflow.toml")
         for key, value in options.items():
-            if key in BRANCH_KEYS:
+            if section == "documentation" and key in docs_options:
+                valid = value in docs_options[key]
+            elif key == "paths":
+                valid = isinstance(value, list) and bool(value) and all(
+                    isinstance(pattern, str) and pattern.strip() for pattern in value)
+            elif key in BRANCH_KEYS:
                 valid = isinstance(value, list) and all(
                     isinstance(v, str) and re.fullmatch(r"[^\s~^:?\[\\\x00-\x1f\x7f]+", v)
                     and not v.startswith(("-", "/")) and not v.endswith(("/", "."))

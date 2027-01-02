@@ -38,6 +38,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check documentation impact
+        if: github.event_name == 'pull_request'
+        run: python3 -I plugins/pr-pilot/skills/docs-sync/scripts/check.py --event "$GITHUB_EVENT_PATH"
       - name: Test and stage SemVer
         id: plan
         run: |

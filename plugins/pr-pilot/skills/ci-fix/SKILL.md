@@ -17,5 +17,6 @@ or a flaky runner. Report the latter unless a retry is authorized.
 
 For an authorized repair, use a clean worktree at the verified head. Reproduce
 the failure, make the smallest fix and rerun that check. Never weaken checks.
+For a failed documentation impact check, use [$pr-pilot:docs-sync](../docs-sync/SKILL.md).
 Recheck the head before a permitted push to the PR branch. Stop on drift.
 Report the check, test result and new SHA. Leave CI waiting to PR Pilot.
