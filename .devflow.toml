@@ -50,3 +50,17 @@ enabled = false  # Opt in after enabling Actions in your copy.
 repository = "jingyi-zhao-01/codex-devflow"  # Keep this for a private copy.
 channel = "stable"  # "stable" or "nightly"
 strategy = "pull_request"  # Propose changes to your copy's main.
+
+[documentation]
+enabled = true          # Opt in per project.
+trigger = "before_pr"   # "ci_only" skips the local publishing step.
+mode = "on_change"      # "always" checks all non-documentation paths.
+paths = [
+    ".devflow.toml", "devflow.example.toml", "install", "scripts/*.py",
+    "plugins/*", "native/src/*", ".github/workflows/*", ".github/release.py",
+    ".github/upstream.py", ".github/version.py", ".agents/plugins/*",
+]                       # Root-relative globs. * also matches slashes.
+readme = "auto"         # "auto", "suggest" or "off" for README or README.md.
+guide = "auto"          # Same choices for GUIDE.md.
+agents = "suggest"      # "suggest" or "off" only. Never edit AGENTS.md.
+require_check = true    # Require a docs edit or a reason in the PR body.

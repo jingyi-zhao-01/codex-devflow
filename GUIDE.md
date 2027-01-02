@@ -486,6 +486,27 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 `instruction_bytes` 记录仓库指令和各技能文件的字节数。它不代表任何一次对话的实际 token 用量。
 基准只衡量本地钩子耗时，不含模型推理、GitHub 等待或从事件到会话恢复的时间。
 
+### PR 文档检查
+
+本仓库在 `[documentation]` 中启用了 [docs-sync](plugins/pr-pilot/skills/docs-sync/SKILL.md)。
+发布前，`pr-publish` 会让它对照实际目标分支检查已提交的变更。其他项目默认关闭，可参考
+[配置示例](devflow.example.toml) 和 [README](README) 接入自己的 PR 工作流。
+
+```sh
+python3 -I plugins/pr-pilot/skills/docs-sync/scripts/check.py --base origin/main
+```
+
+脚本只读，输出 JSON。`on_change` 按项目根目录下的路径匹配，`*` 可跨目录。
+`always` 忽略路径筛选。两种模式都跳过仅改根目录 README、README.md、GUIDE.md 或 AGENTS.md 的 PR。
+`auto` 允许 agent 在任务授权内同步说明，`suggest` 仅给建议，`off` 不处理。
+AGENTS.md 只能建议或关闭，修改它不能通过文档检查。
+
+CI 使用事件中的 base 和 head 比较差异。启用 `require_check` 时，命中规则但没有新增或修改
+启用的 README 或 GUIDE.md，就要在 PR 正文单独写一行，例如
+`Docs-Impact: none - 仅调整内部缓存，不影响命令用法或默认值。`
+本地可加 `--body-file /path/to/pr-body.md` 验证正文。CI 校验是否有说明，内容准确性由评审确认。
+设置 `trigger = "ci_only"` 可跳过发布前的本地检查。配置原文与 README 的一致性测试独立执行。
+
 ### 交付与发布
 
 使用 [`$pr-pilot:pr-publish`](plugins/pr-pilot/skills/pr-publish/SKILL.md) 核对目标仓库和改动范围。

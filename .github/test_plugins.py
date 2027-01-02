@@ -46,7 +46,7 @@ class PluginTests(unittest.TestCase):
                 self.assertEqual(skills, {"rolling-slots"})
                 self.assertNotIn("UserPromptSubmit", events)
             else:
-                self.assertEqual(skills, {"issue-watch", "issue-resolve", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
+                self.assertEqual(skills, {"docs-sync", "issue-watch", "issue-resolve", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
                 self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "UserPromptSubmit"})
 
     def test_arch_diagram_frames_and_arrows(self):
