@@ -25,27 +25,34 @@ def dispatch_policy(cwd=None):
     limit = agents.get("max_concurrent_threads_per_session", agents.get("max_threads", 3))
     if not agents.get("enabled", True) or type(limit) is not int or limit < 1:
         raise ValueError("Rolling slots needs enabled agents and a positive worker limit")
+    dispatch = project_dispatch(cwd)
+    fresh = dispatch.get("fresh_reviewer", False)
+    if type(fresh) is not bool:
+        raise ValueError("dispatch.fresh_reviewer must be a boolean")
+    slots = dispatch.get("slots", limit)
+    if type(slots) is not int or not 1 <= slots <= 2**63 - 1:
+        raise ValueError("dispatch.slots must be a positive integer")
+    return min(limit, slots), fresh, dispatch.get("mode", "opt-in")
+
+
+def project_dispatch(cwd=None):
     start = Path(cwd or os.getcwd()).resolve()
     for directory in (start, *start.parents):
         path = directory / ".devflow.toml"
         if path.exists():
             dispatch = tomllib.loads(path.read_text()).get("dispatch", {})
-            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots", "fresh_reviewer"}:
+            if not isinstance(dispatch, dict) or dispatch.keys() - {"slots", "fresh_reviewer", "mode"}:
                 raise ValueError("Invalid [dispatch] in .devflow.toml")
-            fresh = dispatch.get("fresh_reviewer", False)
-            if type(fresh) is not bool:
-                raise ValueError("dispatch.fresh_reviewer must be a boolean")
-            slots = dispatch.get("slots", limit)
-            if type(slots) is not int or not 1 <= slots <= 2**63 - 1:
-                raise ValueError("dispatch.slots must be a positive integer")
-            return min(limit, slots), fresh
+            if dispatch.get("mode", "opt-in") not in ("opt-in", "enforced"):
+                raise ValueError('dispatch.mode must be "opt-in" or "enforced"')
+            return dispatch
         if (directory / ".git").exists():
             break
-    return limit, False
+    return {}
 
 
 def plan(workers, tasks):
-    limit, fresh = dispatch_policy()
+    limit, fresh, _ = dispatch_policy()
     if not isinstance(workers, list) or not 1 <= len(workers) <= limit:
         raise ValueError(f"Expected 1 to {limit} available Codex workers")
     if fresh:

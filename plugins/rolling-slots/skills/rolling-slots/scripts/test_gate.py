@@ -99,6 +99,41 @@ class HookTest(unittest.TestCase):
         self.hook("PostToolUse", tool_name="interrupt_agent", tool_input={"target": "new-reviewer"})
         self.assertIn("job parent,", self.spawn("replacement", [job("parent", "review")]))
 
+    def test_enforced_first_dispatch(self):
+        (self.home / ".devflow.toml").write_text('[dispatch]\nmode="enforced"\nslots=1')
+        nested = self.home / "src"
+        nested.mkdir()
+        for tool in ("spawn_agent", "collaboration.spawn_agent", "multi_agent_v2_followup_task",
+                     "send_input", "send_message", "resume_agent", "spawn_agents_on_csv"):
+            with self.subTest(tool=tool):
+                result = self.hook("PreToolUse", tool_name=tool, cwd=str(nested),
+                                   tool_input={"message": "Check parser"})["hookSpecificOutput"]
+                self.assertEqual(result["permissionDecision"], "deny")
+                reason = result["permissionDecisionReason"]
+                self.assertIn("spawn_agent", reason)
+                self.assertIn('[{"id":"T1"', reason)
+        self.assertEqual(self.pre([], "Bash"), {})
+        self.assertEqual(self.pre([], "interrupt_agent"), {})
+        self.assertFalse(self.path.exists())
+        self.assertIn("job A,", self.spawn("one", [job("A"), job("B")]))
+        self.assertEqual(self.pre([])["permissionDecision"], "deny")
+        self.assertIn("job B,", self.hook("SubagentStop", agent_id="one")["reason"])
+
+    def test_dispatch_mode_scope_and_validation(self):
+        project = self.home / ".devflow.toml"
+        project.write_text('[dispatch]\nmode="opt-in"')
+        self.assertEqual(self.pre("plain"), {})
+        self.assertEqual(self.pre([job("T")], session_id="batch")["permissionDecision"], "allow")
+        for mode in ('"enforce"', 'true'):
+            project.write_text("[dispatch]\nmode=" + mode)
+            self.assertEqual(self.pre("plain")["permissionDecision"], "deny")
+            self.assertEqual(self.pre([job("X")])["permissionDecision"], "deny")
+        project.write_text('[dispatch]\nmode="enforced"')
+        repo = self.home / "other"
+        (repo / ".git").mkdir(parents=True)
+        self.assertEqual(self.pre("plain", cwd=str(repo)), {})
+        self.assertFalse(self.path.exists())
+
     def test_no_bypass(self):
         self.assertEqual(self.pre("raw"), {})
         self.assertEqual(self.pre([job("X")], agent_id="child")["permissionDecision"], "deny")

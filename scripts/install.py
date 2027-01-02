@@ -43,10 +43,10 @@ def preflight(names):
     if "rolling-slots" in names:
         limits = runpy.run_path(str(ROOT / "plugins/rolling-slots/skills/rolling-slots/scripts/slots"))
         try:
-            cap, fresh = limits["dispatch_policy"]()
-            print("Rolling worker cap:", cap, "Fresh reviewer:", fresh)
+            cap, fresh, mode = limits["dispatch_policy"]()
+            print("Rolling worker cap:", cap, "Fresh reviewer:", fresh, "Dispatch mode:", mode)
         except (OSError, ValueError) as error:
-            errors.append(f"Fix [agents] in config.toml: {error}")
+            errors.append(f"Fix [agents] in config.toml or [dispatch] in .devflow.toml: {error}")
     if "pr-pilot" in names:
         pace = runpy.run_path(str(ROOT / "plugins/pr-pilot/skills/pr-watch/scripts/pace.py"))
         watch = {}

@@ -187,6 +187,16 @@ $rolling-slots:rolling-slots 请并行检查以下四项，只读，不改文件
 调度器只处理已提交的任务，优先安排原作者修复，再安排其他代理交叉审查，最后领取新任务。
 并行写入时应分开工作目录或使用独立的 Git worktree。批量派工和交接格式见 [SKILL.md][skill]。
 
+### 首次派工
+
+本仓库在 `.devflow.toml` 的 `[dispatch]` 中设置了 `mode = "enforced"`。启用 Rolling Slots
+钩子后，首次派工就要用 `spawn_agent` 提交 JSON 任务数组。普通文本派工会被拒绝，
+钩子会提示父代理如何重试。父代理仍可自行完成简单任务。
+
+其他项目默认使用 `"opt-in"`，首次提交滚动任务前可以照常派工。会话一旦建立队列，
+即使队列清空也继续受调度器约束。旧版插件无法识别 `mode`，添加此项前请先升级。
+运行 `./install rolling-slots --doctor` 可查看生效模式。
+
 ### 设置并发上限
 
 在 `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）中编辑已有的 `[agents]` 段。
@@ -240,6 +250,7 @@ production = "main"
 
 | 配置 | 本仓库 | 行为 |
 | --- | --- | --- |
+| `dispatch.mode` | `"enforced"` | 首次派工就要求提交滚动任务，其他项目默认为 `"opt-in"` |
 | `dispatch.slots` | 3 | 每会话上限，与 Codex 用户上限取较小值 |
 | `pull_requests.max_open` | 10 | 目标仓库全部开放 PR，含草稿，达到上限先处理积压 |
 | `pull_requests.max_per_hour` | 6 | 滚动 60 分钟内最多放行 6 次新建操作 |
