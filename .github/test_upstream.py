@@ -42,7 +42,7 @@ class Updates(unittest.TestCase):
     def github(self, path, *args):
         if path == "repos/me/flow":
             return self.info
-        if path.startswith("repos/dev/flow/releases?"):
+        if path.startswith(("repos/dev/flow/releases?", "repos/jingyi-zhao-01/codex-devflow/releases?")):
             return [[r] for r in self.items]
         if path.startswith("repos/me/flow/pulls?state=open"):
             return [self.open]
@@ -61,6 +61,33 @@ class Updates(unittest.TestCase):
                 update("me/flow", self.policy | change)
         self.info["fork"] = False
         with self.assertRaises(ValueError):
+            update("me/flow", self.policy)
+        self.assertFalse(self.posts)
+
+    def test_private_copy_keeps_personal_rules_and_only_writes_locally(self):
+        self.info = dict(id=1, fork=False, private=True)
+        with self.assertRaisesRegex(ValueError, "original"):
+            update("me/flow", self.policy)
+        repo = "jingyi-zhao-01/codex-devflow"
+        git("config", "--add", f"url.{Path.cwd()}.insteadOf", f"https://github.com/{repo}.git")
+        rule = "extensions/rules/work.md"
+        Path(rule).parent.mkdir(parents=True)
+        self.commit("local", rule)
+        update("me/flow", self.policy | dict(repository=repo))
+        tip = "origin/" + PREFIX + self.sha
+        self.assertEqual(git("show", tip + ":" + rule), "local")
+        self.assertEqual(git("show", tip + ":app"), "first")
+        self.assertEqual(len(self.posts), 1)
+        self.assertNotIn("local", str(self.posts))
+
+    def test_reserved_extensions_fail_closed(self):
+        git("switch", "-q", "upstream")
+        Path("extensions").mkdir()
+        sha = self.commit("incoming", "extensions/hook")
+        git("tag", "v1.1.0")
+        git("switch", "-q", "main")
+        self.items[0].update(tag_name="v1.1.0", target_commitish=sha)
+        with self.assertRaisesRegex(ValueError, "extensions"):
             update("me/flow", self.policy)
         self.assertFalse(self.posts)
 

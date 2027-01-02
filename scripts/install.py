@@ -87,20 +87,20 @@ def preflight(names):
     return errors
 
 
-def check_marketplace():
+def check_marketplace(name=MARKET, root=ROOT):
     import tomllib
 
     config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
     if not config.is_file():
         return
     try:
-        market = tomllib.loads(config.read_text()).get("marketplaces", {}).get(MARKET, {})
+        market = tomllib.loads(config.read_text()).get("marketplaces", {}).get(name, {})
     except (ValueError, AttributeError) as error:
         sys.exit(f"Invalid {config}: {error}")
     if market and (not isinstance(market, dict) or market.get("source_type") != "local" or
-                   not isinstance(market.get("source"), str) or Path(market["source"]).resolve() != ROOT):
-        sys.exit(f"{MARKET} already uses another source. Upgrade in place or run "
-                 f"'codex plugin marketplace remove {MARKET}' before switching directories.")
+                   not isinstance(market.get("source"), str) or Path(market["source"]).resolve() != root):
+        sys.exit(f"{name} already uses another source. Upgrade in place or run "
+                 f"'codex plugin marketplace remove {name}' before switching directories.")
 
 
 def native_plan(name):
@@ -142,7 +142,7 @@ def prepare_native(name, source):
         built.replace(binary)
 
 
-def inspect(names):
+def inspect(names, personal=None):
     with sp.Popen(["codex", "app-server"], stdin=sp.PIPE, stdout=sp.PIPE,
                   stderr=sp.DEVNULL, text=True) as server:
         def request(method, params, number):
@@ -187,23 +187,32 @@ def inspect(names):
         print("Legacy PR hooks detected. Upgrade Rolling Slots or disable the old plugin.")
         ready = False
     for name in names:
-        source = ROOT / "plugins" / name
-        plugin = f"{name}@{MARKET}"
-        events = json.loads((source / "hooks/hooks.json").read_text())["hooks"] if name in ENGINES else {}
-        expected = {"skills": {f"{name}:{p.parent.name}" for p in (source / "skills").glob("*/SKILL.md")},
-                    "hooks": {e[0].lower() + e[1:] for e in events}}
+        source = personal or ROOT / "plugins" / name
+        plugin = f"{name}@devflow-personal" if personal else f"{name}@{MARKET}"
+        hook_file = source / "hooks/hooks.json"
+        events = json.loads(hook_file.read_text())["hooks"] if hook_file.is_file() else {}
+        expected = {"skills": [f"{name}:{p.parent.name}" for p in (source / "skills").glob("*/SKILL.md")],
+                    "hooks": [e[0].lower() + e[1:] for e, groups in events.items()
+                              for group in groups for _ in group["hooks"]]}
         items = {kind: [x for x in installed[kind] if x.get("pluginId") == plugin] for kind in expected}
         for kind, key in (("skills", "name"), ("hooks", "eventName")):
-            found = {x[key] for x in items[kind]}
-            if found != expected[kind] or len(items[kind]) != len(found):
+            found = [x[key] for x in items[kind]]
+            if sorted(found) != sorted(expected[kind]):
                 sys.exit(f"{plugin}: expected {sorted(expected[kind])}, found {sorted(found)}. Check Codex settings.")
             if found:
                 print(f"{name} enabled {kind}: {', '.join(sorted(found))}")
-        root = Path(items["skills"][0]["path"]).parents[2]
+        if not items["skills"] and not items["hooks"]:
+            sys.exit(f"No enabled skills or hooks for {plugin}")
+        root = (Path(items["skills"][0]["path"]).parents[2] if items["skills"] else
+                Path(items["hooks"][0]["sourcePath"]).parents[1])
         manifest = ".codex-plugin/plugin.json"
         version = json.loads((source / manifest).read_text())["version"]
         if json.loads((root / manifest).read_text())["version"] != version:
             sys.exit(f"Update {name} to {version} with ./install {name}.")
+        pending = [h["eventName"] for h in items["hooks"] if h["trustStatus"] not in ("trusted", "managed")]
+        if pending:
+            print(f"Review {name} in /hooks: {', '.join(pending)}")
+            ready = False
         if name not in ENGINES:
             continue
         native = root / ENGINES[name]
@@ -213,16 +222,32 @@ def inspect(names):
             print(f"Installed engine {native.name} {version}")
         else:
             print("Installed engine Python" + (" + jq" if shutil.which("jq") else ""))
-        pending = [h["eventName"] for h in items["hooks"] if h["trustStatus"] not in ("trusted", "managed")]
-        if pending:
-            print(f"Review {name} in /hooks: {', '.join(pending)}")
-            ready = False
     return ready
+
+
+def personal_install(args):
+    personal = runpy.run_path(str(ROOT / "scripts/personal.py"))
+    market = personal["MARKET"]
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+    root = home / market
+    check_marketplace(market, root)
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp)
+        version = personal["build"](ROOT / "extensions", source)
+        print(f"Personal extensions apply to sessions using {home}. Review hooks in /hooks.")
+        if args.doctor:
+            return 0
+        if not args.check:
+            personal["publish_local"](source, root, version)
+            sp.run(["codex", "plugin", "marketplace", "add", str(root)], check=True, timeout=60)
+            sp.run(["codex", "plugin", "add", f"personal@{market}"], check=True, timeout=60)
+        ready = inspect(["personal"], personal=source)
+        return 2 if args.check and not ready else 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("plugin", choices=[*PLUGINS, "all"], nargs="?", default="all")
+    parser.add_argument("plugin", choices=[*PLUGINS, "personal", "all"], nargs="?", default="all")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--doctor", action="store_true", help="check requirements without installing")
     mode.add_argument("--check", action="store_true", help="verify an existing installation")
@@ -232,6 +257,11 @@ def main():
     if errors:
         print(*errors, sep="\n", file=sys.stderr)
         return 2 if args.check else 1
+    if args.plugin == "personal":
+        try:
+            return personal_install(args)
+        except (ValueError, KeyError, TypeError) as error:
+            sys.exit(f"Invalid personal extensions: {error}")
     if not args.check:
         check_marketplace()
         sources = {name: native_plan(name) for name in names if name in ENGINES}

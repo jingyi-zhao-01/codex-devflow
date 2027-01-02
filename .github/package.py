@@ -19,7 +19,8 @@ sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=Tru
 root = Path("codex-rolling-slots")
 licenses = root / "native/licenses"
 with tarfile.open(f"codex-rolling-slots-{version}-linux-x86_64.tar.gz", "w:gz") as archive:
-    for name in subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")[:-1]:
+    files = subprocess.check_output(["git", "ls-files", "-z", "--", ".", ":(exclude)extensions"], text=True)
+    for name in files.split("\0")[:-1]:
         archive.add(name, root / name, recursive=False)
     for binary in binaries:
         archive.add(binary, root / f"native/{binary.name}-linux-x86_64")

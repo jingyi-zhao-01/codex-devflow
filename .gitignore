@@ -4,3 +4,6 @@ __pycache__/
 /native/target/
 /plugins/rolling-slots/rolling-hook
 /plugins/pr-pilot/pr-hook
+
+# Personal content belongs only in your private copy.
+/extensions/

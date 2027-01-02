@@ -76,6 +76,7 @@ jobs:
           python3 .github/package.py
           tar -xzf codex-rolling-slots-*.tar.gz
           test -x codex-rolling-slots/install
+          test ! -e codex-rolling-slots/extensions
           codex-rolling-slots/native/rolling-hook-linux-x86_64 --version
           codex-rolling-slots/native/pr-hook-linux-x86_64 --version
           sha256sum codex-rolling-slots-*.tar.gz benchmark.json > SHA256SUMS

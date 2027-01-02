@@ -43,6 +43,8 @@ def prepare(sha, common, url):
             raise ValueError("Upstream history diverged. Review the release manually.")
         if git("merge-base", common, previous) == common:
             base = previous
+    if git("diff", "--name-only", "--no-renames", base, sha, "--", "extensions"):
+        raise ValueError("An upstream change touches personal extensions. Review it manually.")
     result = subprocess.run(["git", "merge-tree", "--write-tree", "--merge-base=" + base,
                              "HEAD", sha], text=True, stdout=subprocess.PIPE)
     if result.returncode:
@@ -68,8 +70,11 @@ def update(fork, policy):
         raise ValueError("Check [upstream] in .devflow.toml")
     path = f"repos/{fork}"
     info = api(path)
-    if not info["fork"] or repo not in (info["parent"]["full_name"], info["source"]["full_name"]):
-        raise ValueError("Expected the parent or root repository of this fork")
+    if info["fork"]:
+        if repo not in (info["parent"]["full_name"], info["source"]["full_name"]):
+            raise ValueError("Expected the parent or root repository of this fork")
+    elif not info.get("private") or repo != "jingyi-zhao-01/codex-devflow":
+        raise ValueError("Independent copies must be private and follow the original DevFlow repository")
     pulls = api(path + "/pulls?state=open&base=main&per_page=100", "--paginate", "--slurp")
     if any(pr["head"]["ref"].startswith(PREFIX) and pr["head"]["repo"]
            and pr["head"]["repo"]["id"] == info["id"] for page in pulls for pr in page):

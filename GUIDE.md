@@ -46,6 +46,34 @@ PR Pilot 的本地修复需要 Git，缺少事件接口时后台定期检查。�
 已在 Linux 和 Codex CLI 0.180.0 上验证。macOS 和 WSL 用户可按源码安装步骤操作。
 安装目录是 Codex 本地插件市场的来源，请保留该目录。
 
+### 在工作环境里扩展个人副本
+
+公开仓库的 GitHub Fork 也是公开的。需要保密时，在工作账号下建立空的私有仓库，
+保留原仓库的提交历史并将 origin 改为私有地址。首次推送前核对地址和可见性。
+完整命令见 [README](README) 的 Personal Extensions 一节。
+
+在私有副本里按需添加文件。只写一条规则也能使用。
+
+- `extensions/rules/*.md` 按文件名排序，在会话启动时提供简短规则。
+- `extensions/skills/triage/SKILL.md` 按需加载，可用 `$personal:triage` 调用。
+- `extensions/hooks/hooks.json` 声明 Codex 原生钩子。脚本放在同目录。
+
+```sh
+export CODEX_HOME="$HOME/.codex-work"
+mkdir -p "$CODEX_HOME"
+./install personal --doctor
+./install personal
+```
+
+普通安装不会加载个人扩展。使用同一份工作配置启动 Codex，在 `/hooks` 审核钩子，
+再开新会话运行 `./install personal --check`。修改扩展后重新安装。
+规则对这份配置下的所有项目生效，扩展文件会缓存在本机。请勿写入凭据。
+
+默认忽略 `extensions/`。跨设备同步时，仅在确认私有远端后将选定文件加入版本控制。
+在私有仓库的 main 上启用 Actions 和创建 PR 的权限，将 `.devflow.toml` 中的
+`[upstream]` 设为 `enabled = true`，保留原上游地址。同步只在副本中开 PR。
+上游改动触及 `extensions/` 或发生合并冲突时会停止，等待人工处理。
+
 ### 从 0.4 升级
 
 优先在原安装目录更新源码。若要切换到新解压目录，先运行 `./install --doctor`。
