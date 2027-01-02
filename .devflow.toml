@@ -11,6 +11,11 @@ slots = 3  # Max workers per session. A lower Codex limit wins.
 production = "main"  # Topic PR target in a single-branch project.
 # development = "dev"  # Route topic PRs here and releases to main.
 
+[publish]
+auto_push = true              # Push a tested topic branch when authorized.
+auto_create_pr = true         # Open a PR when authorized. Never merge.
+require_confirmation = false  # Allow a matching user grant for each action.
+
 [pull_requests]
 # Count attempts, including failures, per repository on this machine.
 max_open = 10              # Defer new PRs at this count, drafts included.
