@@ -1,0 +1,14 @@
+{
+  "name": "arch-diagram",
+  "version": "0.5.0",
+  "description": "Map a codebase or workflow in plain text and use D2 for complex relationships.",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Architecture Diagrams",
+    "shortDescription": "Draw Unicode diagrams and render complex systems with D2",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Trace a request through this codebase and draw its architecture for the README."
+    ]
+  }
+}

@@ -15,7 +15,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 MARKET = "codex-rolling-slots"
 ENGINES = {"rolling-slots": "rolling-hook", "pr-pilot": "pr-hook"}
-PLUGINS = (*ENGINES, "product-engineer")
+PLUGINS = (*ENGINES, "product-engineer", "arch-diagram")
 
 
 def probe(*command, token=""):
@@ -248,7 +248,7 @@ def main():
     if ENGINES.keys() & set(names):
         print("Start a fresh session after reviewing hooks. Only the user can approve them.")
     elif not args.check:
-        print("Start a fresh session to use Product Engineer.")
+        print(f"Start a fresh session to use {args.plugin}.")
     return 2 if args.check and not ready else 0
 
 

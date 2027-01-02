@@ -3,6 +3,12 @@
   "interface": { "displayName": "Jingyi’s DevFlow" },
   "plugins": [
     {
+      "name": "arch-diagram",
+      "source": { "source": "local", "path": "./plugins/arch-diagram" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    },
+    {
       "name": "product-engineer",
       "source": { "source": "local", "path": "./plugins/product-engineer" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },

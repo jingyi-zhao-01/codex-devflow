@@ -31,8 +31,8 @@ class PluginTests(unittest.TestCase):
             manifest = json.loads((plugin / ".codex-plugin/plugin.json").read_text())
             self.assertEqual(manifest["name"], item["name"])
             skills = {p.parent.name for p in (plugin / "skills").glob("*/SKILL.md")}
-            if item["name"] == "product-engineer":
-                self.assertEqual(skills, {"product-engineer"})
+            if item["name"] in ("product-engineer", "arch-diagram"):
+                self.assertEqual(skills, {item["name"]})
                 self.assertNotIn("hooks", manifest)
                 self.assertNotIn(item["name"], INSTALL["ENGINES"])
                 continue
@@ -43,6 +43,16 @@ class PluginTests(unittest.TestCase):
             else:
                 self.assertEqual(skills, {"issue-watch", "issue-resolve", "pr-publish", "pr-watch", "pr-merge", "ci-fix", "review-fix", "conflict-fix"})
                 self.assertEqual(set(events), {"PreToolUse", "PostToolUse", "UserPromptSubmit"})
+
+    def test_arch_diagram_frames_and_arrows(self):
+        root = ROOT / "plugins/arch-diagram/skills/arch-diagram"
+        validate = runpy.run_path(str(root / "scripts/validate.py"))["validate"]
+        example = (root / "SKILL.md").read_text().split("```text\n")[1].split("```")[0]
+        validate(example)
+        validate("┌─────┐\n│服务e\u0301│\n└──┬──┘\n   ▼")
+        for broken in ("┌──┐\n│中 │\n└──┘", "┌──┐\n│  │", "── ▶", "│\n ▼", "a\tb"):
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                validate(broken)
 
     def test_product_engineer_check_without_hooks(self):
         skill = dict(name="product-engineer:product-engineer", enabled=True,
@@ -62,6 +72,7 @@ class PluginTests(unittest.TestCase):
              patch.dict(preflight.__globals__, probe=lambda *cmd, **kw: "queue" not in cmd):
             self.assertFalse(preflight(["rolling-slots"]))
             self.assertFalse(preflight(["product-engineer"]))
+            self.assertFalse(preflight(["arch-diagram"]))
             errors = " ".join(preflight(["pr-pilot"]))
             self.assertIn("gh", errors)
             self.assertIn("queue --resume", errors)
