@@ -42,6 +42,28 @@ class BranchTests(unittest.TestCase):
         self.assertFalse(matches("Main", patterns))
         self.assertFalse(matches("main", []))
 
+    def test_upstream_discovery_only_on_start_and_new_sync(self):
+        follow = BRANCH["follow_upstream"]
+        self.assertFalse(BRANCH["pace"]["settings"](self.home)["follow_upstream"])
+        self.config.write_text('[upstream]\nenabled=true')
+        self.assertTrue(BRANCH["pace"]["settings"](self.home)["follow_upstream"])
+        run = dict(FAIL, conclusion="success", event="schedule", workflowName="DevFlow upstream")
+        head = dict(ref="devflow/upstream-" + "a" * 40, repo=dict(full_name="example/test"))
+        pr = dict(head=head, user=dict(login="github-actions[bot]"), number=12)
+        rows = [dict(pr, user=dict(login="human"), number=13),
+                dict(pr, head=dict(head, repo=dict(full_name="other/test")), number=14),
+                dict(pr, head=dict(head, ref="other"), number=15), pr]
+        with patch("subprocess.check_output", side_effect=["[]", json.dumps(rows)]) as api, \
+             patch("subprocess.Popen") as worker, patch("shutil.which", return_value="gh"):
+            previous = None
+            for runs in ([], [dict(run, workflowName="CI")], [run], [run]):
+                previous = follow(self.home, "example/test", THREAD, runs, previous)
+            self.assertEqual(api.call_count, 2)
+            worker.assert_called_once()
+            url = "https://github.com/example/test/pull/12"
+            self.assertIn(url, worker.call_args.args[0])
+            self.assertTrue((WATCH["pr"]["status_path"](url).with_suffix(".threads") / THREAD).exists())
+
     def test_post_merge_failure_on_configured_branch(self):
         self.config.write_text('[watch]\nbranches=["dev"]\npr_base_branches=["dev"]')
         policy = BRANCH["pace"]["settings"](self.home)

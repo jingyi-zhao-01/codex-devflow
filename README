@@ -18,6 +18,9 @@ With your permission, Codex can test a fix and push it to the PR
 branch. Project settings never grant permission to write or merge.
 Start with devflow.example.toml or see Project Configuration below.
 
+To maintain your own version, see Personal Extensions and Upstream Updates.
+DevFlow uses the MIT + NO CLAUDE License (MITNC-1.0). See LICENSE.
+
 Quick Start
 -----------
 
@@ -65,6 +68,95 @@ for event-driven checks. Run --doctor again to see the effective values.
 
 Without a project file, PR Pilot uses eager checks. PR creation limits,
 branch monitoring, issue monitoring and scheduled merges are off.
+
+Personal Extensions
+-------------------
+
+For work, create an empty private repository. GitHub forks of a public
+repository are public. Preserve Git history so updates have a common
+base. Replace WORK/PRIVATE-REPO with your private destination.
+
+    git clone --single-branch https://github.com/jingyi-zhao-01/codex-devflow.git
+    cd codex-devflow
+    git remote set-url origin git@github.com:WORK/PRIVATE-REPO.git
+    git remote -v
+    git push -u origin main
+
+Verify the destination before the initial push. Use topic PRs after
+that. Add only the files you need in your private checkout.
+
+    extensions/skills/triage/SKILL.md    On-demand skill named triage
+    extensions/rules/10-review.md       Short instructions for every session
+    extensions/hooks/hooks.json         Standard Codex hook configuration
+
+Keep work separate with a dedicated CODEX_HOME. Use it for installation
+and for every work session. Personal rules apply across that profile.
+The ordinary ./install command installs the core plugins only.
+
+    export CODEX_HOME="$HOME/.codex-work"
+    mkdir -p "$CODEX_HOME" extensions/rules
+    echo 'Run the project tests before pushing.' > extensions/rules/10-review.md
+    ./install personal --doctor
+    ./install personal
+    codex
+
+Review personal hooks in /hooks. Start a fresh session and run
+./install personal --check. Use $personal:triage if you added that
+skill. The SessionStart hook reads rules in filename order. Keep
+long procedures in skills. Hook commands can reference scripts under
+"${PLUGIN_ROOT}/hooks/". Reinstall personal after changing these files.
+Remove it with codex plugin remove personal@devflow-personal.
+
+Git ignores extensions/ by default. To share across your work machines,
+track selected files only in the verified private copy. Keep credentials
+out of extensions. Codex caches installed files under CODEX_HOME.
+The DevFlow bundle omits extensions/ even when tracked. Git history
+and source archives still contain any files you commit.
+
+Upstream Updates
+----------------
+
+For public changes you can use a normal GitHub fork. For a private
+copy use the steps above. For notifications alone, select Watch,
+Custom, Releases on the upstream repository.
+
+To receive update PRs, enable Actions in your copy. Under Settings,
+Actions, General, Workflow permissions, allow GitHub Actions to create
+and approve pull requests. The workflow only creates PRs. Change the
+existing [upstream] section of .devflow.toml on your copy's main.
+
+    [upstream]
+    enabled = true
+    repository = "jingyi-zhao-01/codex-devflow"
+    channel = "stable"
+    strategy = "pull_request"
+
+Choose "nightly" for prereleases. Run DevFlow upstream from Actions
+on main to check immediately. Otherwise it checks daily at 09:23 UTC.
+Forks can follow their parent or root. Independent private copies
+follow jingyi-zhao-01/codex-devflow. An incoming change to extensions/
+stops the update for manual review.
+
+The workflow proposes the latest published release on that channel
+in one PR against your copy's main. Review the diff and approve CI
+runs if GitHub prompts you. With upstream enabled locally, PR Pilot
+looks for the bot's update PR among the first 100 open PRs to main
+when branch monitoring starts and after a successful sync run.
+Keep main in watch.branches and start a Codex session in your copy.
+To subscribe manually, use the URL from the run log.
+
+    $pr-pilot:pr-watch Follow PR_URL and report any failing checks.
+
+Keep .github/upstream.sha in the update. It records which upstream
+changes you accepted even after a squash. Closing a PR skips that
+commit. After merging, pull main into your checkout and run ./install.
+Set enabled = false to stop future updates.
+
+On a conflict, the run reports the commit range and stops before
+pushing. A PR Pilot session watching main can report the failure.
+If GitHub blocks a change to workflow files, review it manually.
+For either case, apply the update on a topic branch, resolve conflicts,
+record the new upstream commit in .github/upstream.sha and open a PR.
 
 Essential Documentation
 -----------------------
@@ -207,6 +299,13 @@ working directory up to the Git root. Omitted settings use their defaults.
     enabled = true         # Scheduled merges require explicit permission.
     interval_seconds = 600 # Rolling ten-minute window when enabled.
     max_per_batch = 2      # Maximum merge attempts per window.
+
+    # DevFlow forks and private copies. The GitHub Actions workflow reads this on main.
+    [upstream]
+    enabled = false  # Opt in after enabling Actions in your copy.
+    repository = "jingyi-zhao-01/codex-devflow"  # Keep this for a private copy.
+    channel = "stable"  # "stable" or "nightly"
+    strategy = "pull_request"  # Propose changes to your copy's main.
 
 Pacing Pull Requests
 --------------------
@@ -563,6 +662,18 @@ and 95th percentile. It excludes model inference and GitHub wait time.
   https://github.com/jingyi-zhao-01/codex-devflow/actions
 * Latest release measurements
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json
+
+
+Project License
+===============
+
+DevFlow is source-available under the MIT + NO CLAUDE License
+(MITNC-1.0). Section 2 excludes Anthropic and the parties defined
+there. Independent users can fork, modify and redistribute DevFlow
+under the terms in LICENSE. Keep the notices and exclusion in copies
+and derivative works. Third-party components retain their own licenses.
+
+    https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE
 
 
 References

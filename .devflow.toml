@@ -43,3 +43,10 @@ ignore_coderabbit_minor = true
 enabled = true         # Scheduled merges require explicit permission.
 interval_seconds = 600 # Rolling ten-minute window when enabled.
 max_per_batch = 2      # Maximum merge attempts per window.
+
+# DevFlow forks and private copies. The GitHub Actions workflow reads this on main.
+[upstream]
+enabled = false  # Opt in after enabling Actions in your copy.
+repository = "jingyi-zhao-01/codex-devflow"  # Keep this for a private copy.
+channel = "stable"  # "stable" or "nightly"
+strategy = "pull_request"  # Propose changes to your copy's main.

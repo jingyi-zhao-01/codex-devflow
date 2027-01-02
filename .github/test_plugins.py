@@ -1,5 +1,6 @@
 """Test preflight, plugin isolation and merge readiness without GitHub credentials."""
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -17,11 +18,15 @@ CHECK = runpy.run_path(str(ROOT / "plugins/pr-pilot/skills/pr-merge/scripts/read
 
 class PluginTests(unittest.TestCase):
     def test_readme_matches_project_policy(self):
-        config = (ROOT / ".devflow.toml").read_text()
-        self.assertIn(textwrap.indent(config, "    "), (ROOT / "README").read_text())
+        # Forks can change their own policy without rewriting the upstream example.
         pace = runpy.run_path(str(ROOT / "plugins/pr-pilot/skills/pr-watch/scripts/pace.py"))
-        with tempfile.TemporaryDirectory() as empty:
-            self.assertEqual(pace["settings"](ROOT)["wake"], pace["settings"](empty)["wake"])
+        policy = pace["settings"](ROOT)
+        repo = os.getenv("GITHUB_REPOSITORY")
+        if repo == "jingyi-zhao-01/codex-devflow" or (not repo and not policy["follow_upstream"]):
+            config = (ROOT / ".devflow.toml").read_text()
+            self.assertIn(textwrap.indent(config, "    "), (ROOT / "README").read_text())
+            with tempfile.TemporaryDirectory() as empty:
+                self.assertEqual(policy["wake"], pace["settings"](empty)["wake"])
 
     def test_marketplace_isolation(self):
         plugins = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text())["plugins"]
