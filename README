@@ -31,6 +31,14 @@ Codex uses it as the local plugin marketplace.
     ./install --doctor
     ./install
 
+This checkout sets superpowers = true in [dependencies.plugins].
+A full install adds Superpowers from the Codex marketplace if missing.
+The plugin applies to your Codex account beyond this project. Existing
+installations and disabled plugins keep their settings. Omit the key or
+set it to false to skip it. A marketplace failure only prints a warning.
+Single-plugin installs skip Superpowers. --doctor and --check report
+its status without installing it.
+
 In Codex, open /hooks and review the hooks for Rolling Slots and
 PR Pilot. If you used the old manual hooks, see Upgrading below.
 Start a fresh session and verify the installation.
@@ -256,6 +264,9 @@ working directory up to the Git root. Omitted settings use their defaults.
 
     # Project policy. Run ./install --doctor here to see effective values.
     # These settings grant no permission to push, resolve threads or merge.
+
+    [dependencies.plugins]
+    superpowers = true  # Full install only. Set false to leave Superpowers alone.
 
     [dispatch]
     slots = 3  # Max workers per session. A lower Codex limit wins.

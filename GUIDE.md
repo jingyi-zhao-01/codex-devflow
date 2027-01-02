@@ -43,6 +43,13 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 | `./install pr-pilot` | 监听 PR 和按授权推进合并 | 同样的基础环境、已登录 github.com 的 gh、Codex 队列恢复和守护进程 |
 | `./install` | 全部安装 | 以上依赖的并集 |
 
+本仓库和示例的 `.devflow.toml` 都在 `[dependencies.plugins]` 下设置了
+`superpowers = true`。从项目目录运行全量安装时，安装器会检查本机记录，缺失时通过
+`codex plugin add superpowers@openai-curated-remote` 补装。该插件会影响同一 Codex
+账号的其他项目。已有或已禁用的插件保持原状，市场不可用时仅提示。
+设为 `false` 或省略该项即可跳过，单独安装 DevFlow 插件也会跳过。
+`--doctor` 和 `--check` 只检查，不会下载或启用插件。
+
 例如在没有 GitHub 登录的机器上，运行 `./install rolling-slots --doctor`，
 通过后运行 `./install rolling-slots`。安装器会在注册插件前报告缺失的必需依赖，不会代装系统软件或修改授权。
 PR Pilot 的本地修复需要 Git，缺少事件接口时后台定期检查。合并时需要支持 `--match-head-commit` 的 gh。

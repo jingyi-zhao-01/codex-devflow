@@ -245,6 +245,46 @@ def personal_install(args):
         return 2 if args.check and not ready else 0
 
 
+def superpowers_requested():
+    pace = runpy.run_path(str(ROOT / "plugins/pr-pilot/skills/pr-watch/scripts/pace.py"))
+    try:
+        dependencies = pace["project_config"]().get("dependencies", {})
+        enabled = dependencies.get("plugins", {}).get("superpowers", False)
+    except (ValueError, AttributeError) as error:
+        sys.exit(f"Invalid .devflow.toml dependencies: {error}")
+    if type(enabled) is not bool:
+        sys.exit("Set dependencies.plugins.superpowers to true or false in .devflow.toml.")
+    return enabled
+
+
+def superpowers(install):
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    cache = home / "plugins/cache/openai-curated-remote/superpowers"
+    if (cache / ".codex-remote-plugin-install.json").is_file() and any(
+            cache.glob("*/.codex-plugin/plugin.json")):
+        print("Superpowers already cached. Keeping current settings.")
+        return
+    try:
+        result = sp.run(["codex", "plugin", "list", "--json"], check=True,
+                        capture_output=True, text=True, timeout=15)
+        plugins = json.loads(result.stdout)["installed"]
+        if not isinstance(plugins, list) or not all(
+                isinstance(p, dict) and isinstance(p.get("name"), str) for p in plugins):
+            raise ValueError("Invalid Codex plugin list")
+        for plugin in plugins:
+            if plugin["name"] == "superpowers":
+                print("Superpowers already installed. Keeping current settings.")
+                return
+        if not install:
+            print("Optional Superpowers missing. Run ./install to add it.")
+            return
+        print("Installing optional Superpowers from the Codex marketplace.")
+        sp.run(["codex", "plugin", "add", "superpowers@openai-curated-remote"],
+               check=True, timeout=60)
+    except (OSError, sp.SubprocessError, ValueError, KeyError, TypeError) as error:
+        print(f"Optional Superpowers unavailable. Check /plugins. {error}", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plugin", choices=[*PLUGINS, "personal", "all"], nargs="?", default="all")
@@ -262,6 +302,9 @@ def main():
             return personal_install(args)
         except (ValueError, KeyError, TypeError) as error:
             sys.exit(f"Invalid personal extensions: {error}")
+    want_superpowers = args.plugin == "all" and superpowers_requested()
+    if want_superpowers and (args.doctor or args.check):
+        superpowers(install=False)
     if not args.check:
         check_marketplace()
         sources = {name: native_plan(name) for name in names if name in ENGINES}
@@ -277,6 +320,8 @@ def main():
         sp.run(["codex", "plugin", "marketplace", "add", str(ROOT)], check=True, timeout=60)
         for name in names:
             sp.run(["codex", "plugin", "add", f"{name}@{MARKET}"], check=True, timeout=60)
+        if want_superpowers:
+            superpowers(install=True)
     ready = inspect(names)
     if ENGINES.keys() & set(names):
         print("Start a fresh session after reviewing hooks. Only the user can approve them.")
