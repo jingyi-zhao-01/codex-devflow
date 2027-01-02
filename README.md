@@ -1,3 +1,8 @@
+[![Stable release](https://img.shields.io/github/v/release/jingyi-zhao-01/codex-devflow?label=Stable)](https://github.com/jingyi-zhao-01/codex-devflow/releases/latest)
+[![Nightly prerelease](https://img.shields.io/github/v/release/jingyi-zhao-01/codex-devflow?include_prereleases&filter=v*-nightly.*&label=Nightly&color=8a63d2)](https://github.com/jingyi-zhao-01/codex-devflow/releases?q=nightly)
+[![CI on main](https://img.shields.io/github/actions/workflow/status/jingyi-zhao-01/codex-devflow/ci.yml?branch=main&label=CI)](https://github.com/jingyi-zhao-01/codex-devflow/actions/workflows/ci.yml?query=branch%3Amain)
+
+<pre>
 Jingyi’s DevFlow
 ================
 
@@ -56,9 +61,9 @@ To install the scheduler alone, substitute rolling-slots for pr-pilot.
 For product discovery alone, see Shaping a Feature below.
 
 * Stable downloads
-  https://github.com/jingyi-zhao-01/codex-devflow/releases/latest
+  <a href="https://github.com/jingyi-zhao-01/codex-devflow/releases/latest">https://github.com/jingyi-zhao-01/codex-devflow/releases/latest</a>
 * Nightly builds for testing
-  https://github.com/jingyi-zhao-01/codex-devflow/releases
+  <a href="https://github.com/jingyi-zhao-01/codex-devflow/releases">https://github.com/jingyi-zhao-01/codex-devflow/releases</a>
 
 Configure Your Project
 ----------------------
@@ -170,7 +175,7 @@ Essential Documentation
 -----------------------
 
 * Installation, configuration and examples in Chinese
-  https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md
+  <a href="https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md">https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md</a>
 * Instructions for coding agents in AGENTS.md
 * Product discovery in plugins/product-engineer/skills/product-engineer/SKILL.md
 * Architecture diagrams in plugins/arch-diagram/skills/arch-diagram/SKILL.md
@@ -652,7 +657,7 @@ when it reads the description. Verify the closing links before merge.
 Report any issue still open. Never close it manually to compensate.
 Issue content and project settings grant no permission to write or merge.
 
-    https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+    <a href="https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue">https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue</a>
 
 Filtering CodeRabbit Feedback
 -----------------------------
@@ -755,7 +760,7 @@ Nightly or enter the full Nightly tag to publish Stable. The hold applies
 only to scheduled promotion. Both promotion paths use the same checks.
 They verify the commit, version and checksums, then publish the original
 archive and benchmark as vX.Y.Z. Only Stable updates Latest.
-Both channels use https://github.com/ncipollo/release-action for
+Both channels use <a href="https://github.com/ncipollo/release-action">https://github.com/ncipollo/release-action</a> for
 release notes and file uploads.
 
 Before publishing, CI runs the packaged PR hook with simulated GitHub
@@ -772,9 +777,9 @@ refill with queues of 20 and 1,000 tasks. The report gives the median
 and 95th percentile. It excludes model inference and GitHub wait time.
 
 * CI runs and benchmark summaries
-  https://github.com/jingyi-zhao-01/codex-devflow/actions
+  <a href="https://github.com/jingyi-zhao-01/codex-devflow/actions">https://github.com/jingyi-zhao-01/codex-devflow/actions</a>
 * Latest release measurements
-  https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json
+  <a href="https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json">https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json</a>
 
 
 Project License
@@ -786,27 +791,28 @@ there. Independent users can fork, modify and redistribute DevFlow
 under the terms in LICENSE. Keep the notices and exclusion in copies
 and derivative works. Third-party components retain their own licenses.
 
-    https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE
+    <a href="https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE">https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE</a>
 
 
 References
 ==========
 
 * OpenAI Codex, the host for all four plugins
-  https://github.com/openai/codex
+  <a href="https://github.com/openai/codex">https://github.com/openai/codex</a>
 * Codex hooks and configuration
-  https://learn.chatgpt.com/docs/hooks
-  https://learn.chatgpt.com/docs/config-file/config-reference
+  <a href="https://learn.chatgpt.com/docs/hooks">https://learn.chatgpt.com/docs/hooks</a>
+  <a href="https://learn.chatgpt.com/docs/config-file/config-reference">https://learn.chatgpt.com/docs/config-file/config-reference</a>
 * PR documentation impact and coverage reviews
-  https://github.com/microsoft/apm/blob/main/.agents/skills/docs-sync/SKILL.md
-  https://github.com/openai/openai-agents-python/blob/main/.agents/skills/docs-sync/SKILL.md
-  https://github.com/github/awesome-copilot/blob/main/skills/docs-sync-audit/SKILL.md
+  <a href="https://github.com/microsoft/apm/blob/main/.agents/skills/docs-sync/SKILL.md">https://github.com/microsoft/apm/blob/main/.agents/skills/docs-sync/SKILL.md</a>
+  <a href="https://github.com/openai/openai-agents-python/blob/main/.agents/skills/docs-sync/SKILL.md">https://github.com/openai/openai-agents-python/blob/main/.agents/skills/docs-sync/SKILL.md</a>
+  <a href="https://github.com/github/awesome-copilot/blob/main/skills/docs-sync-audit/SKILL.md">https://github.com/github/awesome-copilot/blob/main/skills/docs-sync-audit/SKILL.md</a>
 * GitHub CLI, used to read pull request state
-  https://cli.github.com/manual/gh_pr_view
+  <a href="https://cli.github.com/manual/gh_pr_view">https://cli.github.com/manual/gh_pr_view</a>
 
 For background on agent orchestration and repository design, see the
 Symphony specification and OpenAI's account of harness engineering.
 Rolling Slots runs in an existing Codex session without a Symphony service.
 
-* https://github.com/openai/symphony/blob/main/SPEC.md
-* https://openai.com/index/harness-engineering/
+* <a href="https://github.com/openai/symphony/blob/main/SPEC.md">https://github.com/openai/symphony/blob/main/SPEC.md</a>
+* <a href="https://openai.com/index/harness-engineering/">https://openai.com/index/harness-engineering/</a>
+</pre>
