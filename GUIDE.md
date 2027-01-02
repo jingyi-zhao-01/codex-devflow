@@ -377,7 +377,10 @@ GitHub 显示 `CLEAN` 时，标记为 `Outdated` 的讨论仍可能未解决。�
 已修复就报告证据，避免重复改代码。仅在明确授权后逐条解决讨论，随后重新预检。
 
 父代理直接运行 `gh pr create` 或通过支持的 GitHub 连接器创建 PR，钩子识别到返回的
-github.com PR 链接后会自动开始监听。已有 PR 或未识别的命令可按[手动监听步骤][watch]接入。
+github.com PR 链接后会自动开始监听。通过 `exec` 单次调用 GitHub 连接器时，将
+`repository_full_name` 放在参数首位，返回包含 `url`、`number` 和 `state` 的 JSON。
+确认监听提示中的链接与新 PR 一致。未收到提示时，用已核实的链接[手动挂接][watch]一次。
+已有 PR 也可按这个步骤接入。
 
 - **等待**　同一用户下每条 PR 最多一个监听进程，按所选模式在后台检查。
   钩子会拦截识别到的前台 `gh run watch`、

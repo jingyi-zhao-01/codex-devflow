@@ -22,6 +22,15 @@ UPDATE = {"mcp__codex_apps__github_update_pull_request", "mcp__github__update_pu
 MERGE = {"mcp__codex_apps__github_merge_pull_request", "mcp__github__merge_pull_request"}
 SHELL = {"Bash", "shell", "shell_command", "exec_command", "functions.exec_command"}
 CREATE = {"mcp__codex_apps__github_create_pull_request", "mcp__github__create_pull_request"}
+EXEC = {"exec", "functions.exec"}
+# Recognize one direct connector call, never evaluate JS or search arbitrary output for URLs.
+EXEC_CREATE = re.compile(
+    r"""^\s*(?:store\(\s*["'](?P<key>\w+)["']\s*,\s*["'](?P<stored>[\w.-]+/[\w.-]+)["']\s*\)\s*;\s*)?"""
+    r"""(?:(?:const|let|var)\s+\w+\s*=\s*|text\(\s*)?await\s+tools\."""
+    r"""(?:mcp__codex_apps__github_|mcp__github__)create_pull_request\s*\(\s*\{\s*"""
+    r"""["']?repository_full_name["']?\s*:\s*(?:["'](?P<repo>[\w.-]+/[\w.-]+)["']"""
+    r"""|load\(\s*["'](?P=key)["']\s*\))\s*[,}]"""
+)
 URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/pull/([1-9][0-9]*)")
 
 
@@ -84,12 +93,47 @@ def failed(result):
             or result.get("session_id") is not None or result.get("interrupted"))
 
 
+def exec_url(args, value):
+    code = args.get("code") or args.get("input")
+    if not isinstance(code, str) or code.count("create_pull_request") != 1:
+        return
+    call = EXEC_CREATE.match(code)
+    if not call:
+        return
+    if isinstance(value, dict):
+        value = value.get("structuredContent") or value.get("content") or value.get("output") or value
+    if isinstance(value, list):
+        if not 1 <= len(value) <= 2 or not all(isinstance(part, dict) for part in value):
+            return
+        value = "".join(str(part.get("text", "")) for part in value)
+    if isinstance(value, str):
+        value = re.sub(r"^Script completed\nWall time [\d.]+ seconds\nOutput:\s*", "", value)
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as err:
+            # A clipped connector preview may end inside the PR body, after the receipt.
+            prefix = value[:err.pos]
+            if not (err.msg.startswith("Unterminated string") and prefix.endswith('"body":')
+                    and re.search(r"\.slice\(0,\s*\d+\)", code)):
+                return
+            value = decode(prefix + "null}")
+    if failed(value) or value.get("state") != "open" or value.get("merged"):
+        return
+    url = value.get("url") or value.get("html_url") or value.get("display_url")
+    match = URL.fullmatch(url) if isinstance(url, str) else None
+    repo = call["repo"] or call["stored"]
+    if match and match[1].lower() == repo.lower() and match[2] == str(value.get("number")):
+        return url
+
+
 def created_url(event):
     tool = event.get("tool_name")
     args = event.get("tool_input", {})
     value = decode(event.get("tool_response"))
     if event.get("success") is False or event.get("is_error") or (isinstance(value, dict) and failed(value)):
         return
+    if tool in EXEC:
+        return exec_url(args, value)
     if tool in SHELL:
         parts = commands(args)
         if not parts or any(p[0] not in {"cd", "set", "export"} for p in parts[:-1]):
@@ -336,6 +380,9 @@ def throttle(event, tool, args):
 def observe(event, folder):
     kind, tool = event["hook_event_name"], event.get("tool_name")
     args = event.get("tool_input") or {}
+    if tool in EXEC and isinstance(args, str):
+        args = {"code": args}
+        event = dict(event, tool_input=args)
     if not isinstance(args, dict):
         return
     if kind == "PreToolUse" and tool in SHELL:
@@ -351,7 +398,7 @@ def observe(event, folder):
         return
     if kind not in ("PostToolUse", "UserPromptSubmit") or event.get("review_only") or event.get("agent_id"):
         return
-    if kind == "PostToolUse" and tool not in SHELL | CREATE:
+    if kind == "PostToolUse" and tool not in SHELL | CREATE | EXEC:
         return
     directory = folder / (event["session_id"] + ".prs")
     messages = []

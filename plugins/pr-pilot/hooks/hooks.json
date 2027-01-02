@@ -21,7 +21,7 @@
             "timeout": 5
           }
         ],
-        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|mcp__codex_apps__github_create_pull_request|mcp__github__create_pull_request)$"
+        "matcher": "^(Bash|shell|shell_command|exec_command|functions[.]exec_command|exec|functions[.]exec|mcp__codex_apps__github_create_pull_request|mcp__github__create_pull_request)$"
       }
     ],
     "UserPromptSubmit": [

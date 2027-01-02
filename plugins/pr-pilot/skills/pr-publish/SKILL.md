@@ -31,6 +31,11 @@ SHA with GitHub. Check `gh pr view PR_URL --json closingIssuesReferences`
 against the issues intended to close. Report missing or unintended links before
 merge. Include the PR and issue URLs in the handoff to `$pr-pilot:pr-watch`.
 
+For a PR you create, confirm the tracking notice names the verified PR.
+When using exec, return the full URL, number and state together as JSON.
+If the notice is missing, run the pr-watch command once for that URL in
+the parent session and retain its snapshot path. Never recreate the PR.
+
 For an integrated external publisher, use its trusted caller's
 `scripts/publisher.py admit` and `report` protocol once per attempt.
 Only `admitted` reserves capacity. Preserve holds and the existing owner.

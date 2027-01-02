@@ -65,7 +65,14 @@ fn main() -> Result<()> {
     let prompt = e.hook_event_name == "UserPromptSubmit"
         && e.session_id.len() == 36
         && e.cwd.as_deref().is_none_or(project_config);
+    let wrapped = matches!(e.tool_name.as_deref(), Some("exec" | "functions.exec"))
+        && e.hook_event_name == "PostToolUse"
+        && [&e.tool_input, &e.tool_input["code"], &e.tool_input["input"]]
+            .iter()
+            .filter_map(|v| v.as_str())
+            .any(|s| s.contains("create_pull_request"));
     let relevant = prompt
+        || wrapped
         || e.tool_name.as_deref().is_some_and(|s| {
             s.ends_with("create_pull_request")
                 || s.ends_with("update_pull_request")
