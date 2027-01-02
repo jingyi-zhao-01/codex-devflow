@@ -503,7 +503,12 @@ PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 - **Nightly**　工作流在每天 08:00 UTC 检查 `main`，也可在 Actions 手动运行
   `CI and release`，选择 `main` 并留空 `promote`。同一提交只发布一次。
   预发布标签为 `vX.Y.Z-nightly.YYYYMMDD.g提交短码`，不改变 Latest。
-- **Stable**　手动运行同一工作流，在 `promote` 填写完整 Nightly 标签。
+- **每周 Stable**　周日 08:00 UTC 的同一次工作流在 CI 和 Nightly 发布任务成功后，
+  自动晋升本次验证的 `main` 提交对应的 Nightly。已有相同稳定标签时跳过，不回退到旧构建。
+  要暂停自动晋升，创建 `release-blocker` 标签并用它标记未关闭的 Issue 或 PR。
+  关闭对应条目或移除标签后，下个周日恢复。查询失败时停止晋升。暂停期间仍可发布 Nightly。
+- **手动 Stable**　手动运行同一工作流，在 `promote` 填写完整 Nightly 标签。
+  手动晋升不受上述标签限制。两种晋升方式都使用相同的产物校验。
   [发布脚本](.github/release.py) 核对原提交属于 `main`、版本符合规则、文件校验值一致，
   使用原提交和原文件发布 `vX.Y.Z` 并更新 Latest。不会重新编译。
 - **发布工具**　GitHub Actions 管理日程，[release-action](https://github.com/ncipollo/release-action)

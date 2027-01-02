@@ -638,9 +638,17 @@ Pull requests and pushes to main run CI. The schedule in
 commit gets one Nightly prerelease, tagged vX.Y.Z-nightly.YYYYMMDD.gSHA.
 The bundle carries X.Y.Z so it can be promoted without rebuilding.
 
-In Actions, run CI and release on main. Leave promote empty for a
-Nightly or enter the full Nightly tag to publish Stable. Promotion
-checks the commit, version and checksums, then publishes the same
+On Sundays the same run promotes the Nightly for the tested main commit
+to Stable after CI and Nightly publication succeed. An existing Stable
+tag skips promotion. To pause automatic promotion, create the label
+release-blocker and apply it to an open issue or PR. Close the item or
+remove the label to allow promotion the following Sunday. A failed
+blocker lookup stops promotion. Nightly builds continue during a hold.
+
+For a manual release, run CI and release on main. Leave promote empty for a
+Nightly or enter the full Nightly tag to publish Stable. The hold applies
+only to scheduled promotion. Both promotion paths use the same checks.
+They verify the commit, version and checksums, then publish the original
 archive and benchmark as vX.Y.Z. Only Stable updates Latest.
 Both channels use https://github.com/ncipollo/release-action for
 release notes and file uploads.

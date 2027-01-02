@@ -6,7 +6,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 8 * * *"
+    - cron: "0 8 * * 1-6"
+    - cron: "0 8 * * 0"  # Sunday also promotes the tested Nightly.
   workflow_dispatch:
     inputs:
       promote:
@@ -140,6 +141,40 @@ jobs:
           commit: ${{ steps.plan.outputs.sha }}
           prerelease: ${{ inputs.promote == '' }}
           makeLatest: ${{ inputs.promote != '' }}
+          generateReleaseNotes: true
+          immutableCreate: true
+          artifactErrorsFailBuild: true
+          artifacts: ${{ steps.plan.outputs.assets }}
+
+  weekly-stable:
+    needs: [ci, release]
+    if: github.event_name == 'schedule' && github.event.schedule == '0 8 * * 0' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: rolling-slots-release
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Sunday Nightly and check release blockers
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEEKLY: "true"
+          VERSION: ${{ needs.ci.outputs.version }}
+        run: python3 .github/release.py
+      - uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+        if: steps.plan.outputs.tag != ''
+        with:
+          tag: ${{ steps.plan.outputs.tag }}
+          commit: ${{ steps.plan.outputs.sha }}
+          prerelease: false
+          makeLatest: true
           generateReleaseNotes: true
           immutableCreate: true
           artifactErrorsFailBuild: true
