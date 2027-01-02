@@ -23,7 +23,7 @@ def matches(branch, patterns):
     return isinstance(branch, str) and any(fnmatchcase(branch, pattern) for pattern in patterns)
 
 
-def settings(cwd=None):
+def project_config(cwd=None):
     start = Path(cwd or os.getcwd()).resolve()
     config = {}
     for directory in (start, *start.parents):
@@ -33,6 +33,11 @@ def settings(cwd=None):
             break
         if (directory / ".git").exists():
             break
+    return config
+
+
+def settings(cwd=None):
+    config = project_config(cwd)
     defaults = {
         "watch": {"mode": "eager", "interval_seconds": 300, "poll_interval_seconds": 60, "timeout_hours": 24},
         "issues": {"enabled": False, "resolve": False, "numbers": None},

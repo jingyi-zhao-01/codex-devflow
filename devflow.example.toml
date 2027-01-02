@@ -1,6 +1,9 @@
 # Copy to .devflow.toml in your project root. Run the DevFlow installer
 # with --doctor from that directory to check the effective settings.
 
+[dependencies.plugins]
+superpowers = true  # Full install only. Set false to leave Superpowers alone.
+
 [dispatch]
 slots = 2  # The Codex user limit still applies.
 # fresh_reviewer = true  # Spawn a new reviewer per task within the same cap.
