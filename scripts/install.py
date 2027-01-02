@@ -62,6 +62,7 @@ def preflight(names):
             if policy["follow_upstream"]:
                 print("Upstream PR discovery:", "on" if pace["matches"]("main", watch.get("branches", []))
                       else "off (add main to watch.branches)")
+            print("Publishing preferences (user grants separate):", policy["publish"])
             print("PR creation limits:", {k: v for k, v in policy["pull_requests"].items() if v is not None} or "off")
             print("PR watch:", watch, "Merge pacing:", policy["merge"])
             print("Wake on:", policy["wake"], "Review:", policy["review"])

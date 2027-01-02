@@ -43,6 +43,7 @@ def settings(cwd=None):
         "issues": {"enabled": False, "resolve": False, "numbers": None},
         "review": {"ignore_coderabbit_minor": False},
         "wake": {"branch_failure": True, "branch_recovery": True, "pr_checks": True},
+        "publish": {"auto_push": False, "auto_create_pr": False, "require_confirmation": True},
         "pull_requests": {"max_open": None, "max_per_hour": None, "min_interval_seconds": None},
         "merge": {"enabled": False, "interval_seconds": 600, "max_per_batch": 2},
     }

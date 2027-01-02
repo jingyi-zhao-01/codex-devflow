@@ -28,6 +28,12 @@ interval_seconds = 600
 # jobs = { browser = ["self-hosted", "lab"], lint = [] }
 # video_artifact = "demo-{sha}-{attempt}"  # Actions artifact from this run.
 
+# Optional publishing preferences. A user grant is separate (see README).
+# [publish]
+# auto_push = true
+# auto_create_pr = true
+# require_confirmation = false
+
 # Optional: space out PR creation attempts.
 # [pull_requests]
 # min_interval_seconds = 300

@@ -276,6 +276,11 @@ working directory up to the Git root. Omitted settings use their defaults.
     production = "main"  # Topic PR target in a single-branch project.
     # development = "dev"  # Route topic PRs here and releases to main.
 
+    [publish]
+    auto_push = true              # Push a tested topic branch when authorized.
+    auto_create_pr = true         # Open a PR when authorized. Never merge.
+    require_confirmation = false  # Allow a matching user grant for each action.
+
     [pull_requests]
     # Count attempts, including failures, per repository on this machine.
     max_open = 10              # Defer new PRs at this count, drafts included.
@@ -385,6 +390,35 @@ Sessions on the same machine and OS account share limits per GitHub
 repository. Use one direct gh pr create or gh pr merge command per tool
 call, or the supported GitHub connector. Ordinary git pushes, browser
 actions and other machines are outside these limits.
+
+Publishing with Standing Permission
+-----------------------------------
+
+When pr-publish runs, it checks push and PR creation separately. This
+checkout requests both. Omitted auto settings default to false and
+require_confirmation defaults to true. Existing permission for the task
+still applies. A local-only request always wins.
+
+To authorize future tested topic branches for this repository, run the
+following command yourself. Use a lowercase GitHub owner and repository.
+Use push or create instead of both to grant just one action.
+
+    git config --global devflow.github.com/jingyi-zhao-01/codex-devflow.publish both
+
+To revoke the grant, run
+
+    git config --global --unset-all devflow.github.com/jingyi-zhao-01/codex-devflow.publish
+
+Check the current topic branch without publishing anything.
+
+    python3 -I plugins/pr-pilot/skills/pr-publish/scripts/policy.py jingyi-zhao-01/codex-devflow main
+
+An auto result requires the corresponding project option, a matching
+global Git grant and require_confirmation = false. Configure [branches]
+and use a single matching github.com origin for fetch and push. Forks
+with a different PR destination need explicit permission. The skill
+checks this policy when handling an authorized task. It never grants
+merge permission or changes Git or Codex approval rules.
 
 Choosing a PR Base
 ------------------

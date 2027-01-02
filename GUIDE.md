@@ -522,6 +522,30 @@ CI 使用事件中的 base 和 head 比较差异。启用 `require_check` 时，
 仅本地提交时明确说明尚未推送。DevFlow 的 [main 保护规则](.github/main.ruleset.json)
 只允许通过 PR 使用 squash 或 rebase 合入，禁止强推、删除和合并提交。开 PR 不意味着授权合并。
 
+#### 按仓库授权发布
+
+`[publish]` 下的 `auto_push` 和 `auto_create_pr` 分别控制推送和创建 PR，省略时均为
+`false`。`require_confirmation` 默认是 `true`。当前仓库配置允许复用长期授权。
+项目配置本身没有写权限。用户明确要求仅本地处理时，始终以该要求为准。
+
+用户可自行执行以下命令，为这个 GitHub 仓库授予长期权限。只授权推送用 `push`，
+只授权开 PR 用 `create`。仓库名使用小写，授权对本机使用这份全局 Git 配置的副本生效。
+
+```sh
+git config --global devflow.github.com/jingyi-zhao-01/codex-devflow.publish both
+```
+
+撤销时运行 `git config --global --unset-all devflow.github.com/jingyi-zhao-01/codex-devflow.publish`。
+发布前从工作分支运行以下命令，分别查看两项决策。
+
+```sh
+python3 -I plugins/pr-pilot/skills/pr-publish/scripts/policy.py jingyi-zhao-01/codex-devflow main
+```
+
+只有 `auto` 可以复用长期授权。`confirm` 需要本次任务已有授权或用户确认。
+长期授权要求配置 `[branches]`，origin 拉取和推送地址须唯一且与 PR 目标仓库一致。
+该检查只用于 `pr-publish`，不改变 Git 命令、Codex 审批和合并权限。
+
 PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 发布前的 `Verify CI failure wake-up in the release bundle` 步骤用打包后的插件、模拟 GitHub 事件和本地假队列，
 验证原会话唤醒、重复失败去重、队列拒收后重试、恢复和开关。检查失败会阻止发布，不会向真实会话发消息。
