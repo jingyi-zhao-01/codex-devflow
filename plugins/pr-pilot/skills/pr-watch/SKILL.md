@@ -5,9 +5,10 @@ description: Follow a GitHub PR in the background and verify CI failures, review
 
 # Follow a pull request
 
-Use the parent session. A direct `gh pr create` or GitHub connector creation
-can start tracking automatically. If tracking was confirmed or this is a
-wake-up, do not subscribe again.
+Use the parent session. Direct `gh pr create` and GitHub connector calls,
+including single calls through `exec`, can start tracking automatically.
+If the creation notice is missing, verify the PR URL and start tracking
+below. If tracking was confirmed or this is a wake-up, do not subscribe again.
 
 For an existing github.com PR, run one command from the original Codex session.
 Replace the directory with the absolute directory containing this SKILL.md.

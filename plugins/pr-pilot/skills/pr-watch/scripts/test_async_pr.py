@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -14,6 +15,13 @@ PR = Path(__file__).resolve().parent
 GATE = PR / "async_pr.py"
 URL = "https://github.com/example/test-repo/pull/123"
 MCP = "mcp__codex_apps__github_create_pull_request"
+
+EXEC_CODE = ('store("slug","example/test-repo");const r=await tools.' + MCP +
+             '({repository_full_name:load("slug"),base:"main",head:"fix"});'
+             'text(JSON.stringify(r.structuredContent??r.content).slice(0,550))')
+EXEC_REPLY = [{"type": "input_text", "text": "Script completed\nWall time 5.6 seconds\nOutput:\n"},
+              {"type": "input_text", "text": '{"url":"' + URL + '","number":123,"state":"open",'
+               '"merged":false,"mergeable":false,"draft":false,"body":"truncated'}]
 
 
 class AsyncPRTests(unittest.TestCase):
@@ -68,6 +76,33 @@ class AsyncPRTests(unittest.TestCase):
         for call in enqueue.call_args_list:
             self.assertEqual(call.args, ([sys.executable, "-I", listener, URL, "--worker"],))
             self.assertTrue(call.kwargs["start_new_session"])
+
+    @patch("subprocess.Popen")
+    def test_exec_creation(self, launch):
+        hooks = json.loads((GATE.parents[3] / "hooks/hooks.json").read_text())["hooks"]
+        for tool in ("exec", "functions.exec"):
+            self.assertTrue(re.fullmatch(hooks["PostToolUse"][0]["matcher"], tool))
+        response = self.post("exec", EXEC_CODE, EXEC_REPLY)
+        self.assertIn("tracking started", str(response))
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[0][-2:], [URL, "--worker"])
+        self.assertEqual(json.loads(launch.call_args.kwargs["env"]["DEVFLOW_WATCH"])["mode"], "eager")
+        direct = 'const r = await tools.' + MCP + '({repository_full_name:"example/test-repo"});'
+        self.assertIn("tracking started", str(self.post("functions.exec", {"code": direct},
+                      {"structuredContent": {"url": URL, "number": 123, "state": "open"}})))
+
+    @patch("subprocess.Popen")
+    def test_exec_ignores_ambiguous_or_failed_results(self, launch):
+        for code in ('text("' + MCP + '")', EXEC_CODE.replace("example/test-repo", "other/repo"),
+                     EXEC_CODE.replace("create_pull_request", "get_pull_request"), EXEC_CODE * 2):
+            self.post("exec", code, EXEC_REPLY)
+        for reply in [URL, {"body": URL}, {"url": URL, "number": 9, "state": "open"},
+                      {"url": URL, "isError": True}, EXEC_REPLY + [EXEC_REPLY[1]],
+                      {"url": URL, "number": 123, "state": "closed"}]:
+            self.post("exec", EXEC_CODE, reply)
+        self.post("exec", EXEC_CODE, EXEC_REPLY, success=False)
+        self.post("exec", EXEC_CODE, EXEC_REPLY, agent_id="child")
+        launch.assert_not_called()
 
     @patch("subprocess.Popen")
     def test_no_side_effects_from_failed_commands_or_unrelated_output(self, enqueue):
@@ -341,6 +376,12 @@ fi
                                     env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])),
                                     timeout=2, capture_output=True, check=True)
             self.assertIn("tracking started", result.stdout)
+            wrapped = dict(event, tool_name="exec", tool_input=EXEC_CODE, tool_response=EXEC_REPLY)
+            notice = subprocess.check_output(
+                [os.environ.get("PR_TEST_BIN", GATE.with_name("tool-hook"))],
+                input=json.dumps(wrapped), text=True,
+                env=dict(os.environ, PLUGIN_ROOT=str(GATE.resolve().parents[3])), timeout=2)
+            self.assertIn("tracking started", notice)
             path = Path(subprocess.check_output([PR / "pr-watch", URL], text=True).strip())
         self.assertFalse((self.home / "closed").exists())
         for _ in range(100):

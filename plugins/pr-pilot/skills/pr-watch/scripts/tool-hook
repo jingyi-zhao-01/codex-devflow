@@ -9,7 +9,9 @@ if key=$(printf '%s' "$payload" | jq -er '
     select(.session_id | test("^[a-zA-Z0-9_-]+$"))
     | select(.hook_event_name != "UserPromptSubmit" or (.session_id | length) != 36)
     | select((.tool_name // "") | test("(create|update|merge)_pull_request") | not)
-    | select((.tool_input.cmd // .tool_input.command // "") | tostring | test("gh|pr-watch") | not)
+    | select(((.tool_name == "exec" or .tool_name == "functions.exec") and
+              (.tool_input | tostring | contains("create_pull_request"))) | not)
+    | select((.tool_input | objects // {}) as $args | ($args.cmd // $args.command // "") | tostring | test("gh|pr-watch") | not)
     | if .hook_event_name == "PreToolUse" then "" else .session_id + ".prs" end
 '); then
     [ -n "$key" ] || exit 0
