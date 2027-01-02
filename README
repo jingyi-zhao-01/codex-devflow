@@ -2,9 +2,10 @@ Jingyi’s DevFlow
 ================
 
 Jingyi’s DevFlow is an opinionated, configurable development workflow for Codex.
-It ships as three independent plugins.
+It ships as four independent plugins.
 
 * Product Engineer helps you decide what to build, one question at a time.
+* Architecture Diagrams maps a system in plain text or D2.
 * Rolling Slots assigns the next ready task to the first free worker.
 * PR Pilot watches GitHub in the background and can wake the original
   session when an issue changes, CI fails or a PR needs attention.
@@ -72,6 +73,7 @@ Essential Documentation
   https://github.com/jingyi-zhao-01/codex-devflow/blob/main/GUIDE.md
 * Instructions for coding agents in AGENTS.md
 * Product discovery in plugins/product-engineer/skills/product-engineer/SKILL.md
+* Architecture diagrams in plugins/arch-diagram/skills/arch-diagram/SKILL.md
 * Worker dispatch in plugins/rolling-slots/skills/rolling-slots/SKILL.md
 * Pull request tracking in plugins/pr-pilot/skills/pr-watch/SKILL.md
 
@@ -112,6 +114,27 @@ The skill asks one question at a time and waits for your answer.
 It proposes a small first version with an acceptance example. You
 decide whether to build it. Bug fixes, agreed plans and requests to
 skip discovery go straight to the requested work.
+
+Drawing the Architecture
+------------------------
+
+From a checkout or release containing arch-diagram, run these commands
+and start a new Codex session. This skill needs no hooks or GitHub login.
+
+    ./install arch-diagram --doctor
+    ./install arch-diagram
+    ./install arch-diagram --check
+
+Ask Codex to draw a request path or update a README diagram. To select
+the skill explicitly, try this prompt.
+
+    $arch-diagram:arch-diagram Show where a PR runs and where its
+    evidence goes. Draw the runner boundary.
+
+The default is a Unicode diagram in a Markdown text block. For dense
+graphs, the skill uses D2 with ELK, checks the rendering and keeps the
+.d2 source beside the SVG. Only this path needs the d2 executable.
+Ask for Mermaid explicitly to use it.
 
 Running Parallel Tasks
 ----------------------
@@ -545,7 +568,7 @@ and 95th percentile. It excludes model inference and GitHub wait time.
 References
 ==========
 
-* OpenAI Codex, the host for all three plugins
+* OpenAI Codex, the host for all four plugins
   https://github.com/openai/codex
 * Codex hooks and configuration
   https://learn.chatgpt.com/docs/hooks

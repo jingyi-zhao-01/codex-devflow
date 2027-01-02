@@ -1,9 +1,11 @@
 Jingyi’s DevFlow
 ================
 
-Jingyi’s DevFlow 是一套有明确主张、可按项目配置的 Codex 开发工作流。它包含三个可独立安装的插件。
+Jingyi’s DevFlow 是一套有明确主张、可按项目配置的 Codex 开发工作流。它包含四个可独立安装的插件。
 
 Product Engineer 每次只问一个问题，帮你把模糊的想法收敛成可验收的第一版。
+
+Architecture Diagrams 用等宽字符画出系统边界，复杂关系用 D2 排版。
 
 Rolling Slots 按并发上限分配任务，默认每个会话最多 3 个子代理。
 PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤醒原会话。等待 CI 和审查期间不占用子代理槽位。
@@ -11,8 +13,9 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 快速开始
 --------
 
-- **第一次使用**　[下载最新稳定版][release]，按[安装说明](#安装)完成设置。若发布包还没有 Product Engineer，请使用包含它的源码。
+- **第一次使用**　[下载最新稳定版][release]，按[安装说明](#安装)完成设置。若发布包还没有需要的插件，请使用包含它的源码。
 - **梳理需求**　用 `$product-engineer:product-engineer` [一起确定第一版做什么](#梳理需求)。
+- **画架构图**　用 `$arch-diagram:arch-diagram` [画出服务边界和数据流](#画架构图)。
 - **配置项目**　将 [devflow.example.toml](devflow.example.toml) 复制到目标仓库根目录，命名为 `.devflow.toml`。已有配置时按需修改。
 - **交给另一台 Codex**　把下面的安装请求发给它，安装步骤见 [AGENTS.md](AGENTS.md)。
 - **分派任务**　用 `$rolling-slots:rolling-slots` [安排并行开发和交叉审查](#派工示例)。
@@ -35,6 +38,7 @@ PR Pilot 在后台跟踪 GitHub PR，在 CI、审查或合并状态变化时唤�
 | 安装命令 | 功能 | 依赖 |
 | --- | --- | --- |
 | `./install product-engineer` | 交互式梳理产品需求 | Python 3.11+、POSIX、支持插件的 Codex CLI |
+| `./install arch-diagram` | 架构图、调用链和目录树 | Python 3.11+、POSIX、支持插件的 Codex CLI，复杂图另需 D2 |
 | `./install rolling-slots` | 派工、补位和交叉审查 | Python 3.11+、POSIX、支持插件和钩子的 Codex CLI |
 | `./install pr-pilot` | 监听 PR 和按授权推进合并 | 同样的基础环境、已登录 github.com 的 gh、Codex 队列恢复和守护进程 |
 | `./install` | 全部安装 | 以上依赖的并集 |
@@ -109,6 +113,25 @@ cd codex-devflow &&
 遇到关键取舍时，它会给出建议和理由。需要体验才能判断时，它会先征求你的同意再做原型。
 最后一起确认第一版的范围、暂时不做的事和验收例子。确认范围后由你决定是否开发。
 明确的修复、已定方案或「跳过探索」会跳过访谈。
+
+画架构图
+--------
+
+[Architecture Diagrams](plugins/arch-diagram/skills/arch-diagram/SKILL.md) 是独立技能，无需钩子、GitHub 登录或项目配置。
+
+```sh
+./install arch-diagram --doctor
+./install arch-diagram
+./install arch-diagram --check
+```
+
+安装后开新会话。说「画一下服务调用链」或「更新 README 的架构图」时，Codex 可以自动选用它。也可以点名调用。
+
+> $arch-diagram:arch-diagram 画出一次 PR 检查在哪执行、证据存在哪，标清 runner 的边界。
+
+默认用 Markdown 的 `text` 代码块和 Unicode 框线，附带的 Python 脚本会检查矩形边界和箭头连接。
+多层嵌套或连线交叉影响阅读时，技能改用 D2 和 ELK，检查渲染结果，并将 `.d2` 源文件与 SVG 放在一起。
+只在明确指定时使用 Mermaid。普通代码修改和无关的 README 编辑无需画图。
 
 派工示例
 --------
@@ -467,7 +490,7 @@ PR 和 `main` 推送都会运行[工作流](.github/workflows/ci.yml)。
 | `fix(hook): handle timeout`、`perf: reduce startup`、`revert: undo change` | 补丁版本 |
 
 其他提交只跑检查。使用 squash 合并时请把类型写进合并提交标题。
-三个插件独立安装、共用版本号。打包时同步三份插件清单和 Cargo 版本。Nightly 包内使用候选稳定版本号，选包时以完整标签区分构建。
+四个插件独立安装、共用版本号。打包时同步四份插件清单和 Cargo 版本。Nightly 包内使用候选稳定版本号，选包时以完整标签区分构建。
 无需手工改版本。发布中断后可在 [Actions][actions] 中重跑失败的任务。
 
 References

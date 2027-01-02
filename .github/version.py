@@ -52,6 +52,7 @@ def prepare():
 
     for path, prefix in [(Path("plugins/pr-pilot/.codex-plugin/plugin.json"), '"version": '),
                          (Path("plugins/product-engineer/.codex-plugin/plugin.json"), '"version": '),
+                         (Path("plugins/arch-diagram/.codex-plugin/plugin.json"), '"version": '),
                          (plugin, '"version": '),
                          (Path("native/Cargo.toml"), '[package]\nname = "rolling-hook"\nversion = '),
                          (Path("native/Cargo.lock"), 'name = "rolling-hook"\nversion = ')]:
