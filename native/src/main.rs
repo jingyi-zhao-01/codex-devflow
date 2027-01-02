@@ -32,8 +32,18 @@ struct Project {
     dispatch: Dispatch,
 }
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum DispatchMode {
+    #[default]
+    OptIn,
+    Enforced,
+}
+
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Dispatch {
+    #[serde(default)]
+    mode: DispatchMode,
     slots: Option<usize>,
     #[serde(default)]
     fresh_reviewer: bool,
@@ -55,6 +65,13 @@ fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
         n > 0 && a.enabled.unwrap_or(true),
         "Rolling slots needs enabled agents and a positive worker limit"
     );
+    let project = project_dispatch(cwd)?;
+    let slots = project.slots.unwrap_or(n);
+    ensure!(slots > 0, "dispatch.slots must be a positive integer");
+    Ok((n.min(slots), project.fresh_reviewer))
+}
+
+fn project_dispatch(cwd: Option<&Path>) -> Result<Dispatch> {
     let start = match cwd {
         Some(path) => path.to_path_buf(),
         None => env::current_dir()?,
@@ -63,10 +80,8 @@ fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
         match fs::read_to_string(dir.join(".devflow.toml")) {
             Ok(text) => {
                 let project: Project = toml::from_str(&text)
-                    .map_err(|_| anyhow::anyhow!("Invalid .devflow.toml or dispatch.slots"))?;
-                let slots = project.dispatch.slots.unwrap_or(n);
-                ensure!(slots > 0, "dispatch.slots must be a positive integer");
-                return Ok((n.min(slots), project.dispatch.fresh_reviewer));
+                    .map_err(|_| anyhow::anyhow!("Invalid .devflow.toml or [dispatch] settings"))?;
+                return Ok(project.dispatch);
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
@@ -75,7 +90,7 @@ fn dispatch_policy(home: &Path, cwd: Option<&Path>) -> Result<(usize, bool)> {
             break;
         }
     }
-    Ok((n, false))
+    Ok(Dispatch::default())
 }
 
 enum Outcome {
@@ -160,13 +175,22 @@ fn handle(e: &Event, kind: &str) -> Result<Outcome> {
     let path = base.with_extension("json");
     let message = args["message"].as_str().unwrap_or_default();
     if !path.try_exists()? {
-        if !pre
-            || tool != "spawn_agent"
-            || !message
+        if !pre || !dispatch {
+            return Ok(Skip);
+        }
+        let batch = tool == "spawn_agent"
+            && message
                 .trim_start()
                 .strip_prefix('[')
-                .is_some_and(|m| m.trim_start().starts_with(['{', ']']))
-        {
+                .is_some_and(|m| m.trim_start().starts_with(['{', ']']));
+        if !batch {
+            ensure!(
+                matches!(
+                    project_dispatch(e.cwd.as_deref())?.mode,
+                    DispatchMode::OptIn
+                ),
+                r#"Use spawn_agent with message as JSON text [{{"id":"T1","stage":"task","prompt":"scope and checks"}}]. Submit all ready tasks together."#
+            );
             return Ok(Skip);
         }
         fs::DirBuilder::new()

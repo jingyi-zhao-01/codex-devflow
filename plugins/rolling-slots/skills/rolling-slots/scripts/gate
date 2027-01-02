@@ -62,7 +62,7 @@ def enqueue(state, message):
 
 
 def schedule(state, cwd, first=None):
-    limit, fresh = allocator["dispatch_policy"](cwd)
+    limit, fresh, _ = allocator["dispatch_policy"](cwd)
     pool = state["workers"]
     fresh |= any(w.startswith("review_") for w in pool)
     # Allocate only as many identities as jobs could use, plus a separate reviewer.
@@ -244,11 +244,13 @@ def main(event):
     if kind == "UserPromptSubmit" or (kind == "PostToolUse" and tool not in dispatch | cancel):
         return
     if not path.exists():
-        # Ordinary Codex sessions opt in only with a rolling batch.
-        if kind != "PreToolUse" or tool != "spawn_agent":
+        if kind != "PreToolUse" or tool not in dispatch | {"send_message", "resume_agent", "spawn_agents_on_csv"}:
             return
         message = (event.get("tool_input") or {}).get("message")
-        if not isinstance(message, str) or not re.match(r"\s*\[\s*[{\]]", message):
+        batch = tool == "spawn_agent" and isinstance(message, str) and re.match(r"\s*\[\s*[{\]]", message)
+        if not batch:
+            policy = allocator["project_dispatch"](event.get("cwd"))
+            require(policy.get("mode") != "enforced", format_hint)
             return
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / (session + ".lock")).open("a") as lock:

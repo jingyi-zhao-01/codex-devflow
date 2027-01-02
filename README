@@ -256,6 +256,16 @@ This example allows up to six workers per session.
 Start a new session after changing the user limit. The lower of the user
 and project limits applies. This repository still uses three slots.
 
+With Rolling Slots hooks active, this repository requires a job batch
+from the first delegation (dispatch.mode = "enforced"). The hook rejects
+plain requests and tells the parent how to retry with spawn_agent.
+The parent can still work locally.
+
+Other projects default to "opt-in". Ordinary delegation passes through
+until the first rolling batch. Once a session has a queue, it stays
+managed even after the queue drains. Upgrade Rolling Slots before
+adding the mode key. Older versions reject it.
+
 Project Configuration
 ---------------------
 
@@ -270,6 +280,7 @@ working directory up to the Git root. Omitted settings use their defaults.
     superpowers = true  # Full install only. Set false to leave Superpowers alone.
 
     [dispatch]
+    mode = "enforced"  # Require a rolling batch from the first delegation.
     slots = 3  # Max workers per session. A lower Codex limit wins.
 
     [branches]

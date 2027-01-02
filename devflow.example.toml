@@ -5,6 +5,7 @@
 superpowers = true  # Full install only. Set false to leave Superpowers alone.
 
 [dispatch]
+# mode = "enforced"  # Require a rolling batch from the first delegation. Default is "opt-in".
 slots = 2  # The Codex user limit still applies.
 # fresh_reviewer = true  # Spawn a new reviewer per task within the same cap.
 
