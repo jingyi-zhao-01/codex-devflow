@@ -61,7 +61,7 @@ PR Pilot 的本地修复需要 Git，缺少事件接口时后台定期检查。�
 
 公开仓库的 GitHub Fork 也是公开的。需要保密时，在工作账号下建立空的私有仓库，
 保留原仓库的提交历史并将 origin 改为私有地址。首次推送前核对地址和可见性。
-完整命令见 [README](README) 的 Personal Extensions 一节。
+完整命令见 [README](README.md) 的 Personal Extensions 一节。
 
 在私有副本里按需添加文件。只写一条规则也能使用。
 
@@ -411,7 +411,7 @@ video_artifact = "demo-{sha}-{attempt}"
 合并前会核对同仓库的最新 `pull_request` 运行、PR、目标分支、提交和本次重跑的结果。
 视频内容由可信工作流检查，插件校验制品元数据。缺失、过期、版本不符或数据不完整都会阻止合并。
 
-外部发布器可使用 [README 中的 JSON 协议](README) 先申请额度，再提交回执。
+外部发布器可使用 [README 中的 JSON 协议](README.md) 先申请额度，再提交回执。
 同一请求只计一次，已有跟进者保留所有权。暂停时传 `"hold": true`，解除后重新提交回执。
 严格检查和外部移交的 PR 需要在所属会话中运行 `pr-merge`，结果限 60 秒内使用一次。
 配置和回执都不能授权写入。
@@ -508,7 +508,7 @@ python3 native/benchmark.py 35 native/target/benchmark.json
 
 本仓库在 `[documentation]` 中启用了 [docs-sync](plugins/pr-pilot/skills/docs-sync/SKILL.md)。
 发布前，`pr-publish` 会让它对照实际目标分支检查已提交的变更。其他项目默认关闭，可参考
-[配置示例](devflow.example.toml) 和 [README](README) 接入自己的 PR 工作流。
+[配置示例](devflow.example.toml) 和 [README](README.md) 接入自己的 PR 工作流。
 
 ```sh
 python3 -I plugins/pr-pilot/skills/docs-sync/scripts/check.py --base origin/main

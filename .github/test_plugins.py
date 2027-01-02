@@ -24,7 +24,7 @@ class PluginTests(unittest.TestCase):
         repo = os.getenv("GITHUB_REPOSITORY")
         if repo == "jingyi-zhao-01/codex-devflow" or (not repo and not policy["follow_upstream"]):
             config = (ROOT / ".devflow.toml").read_text()
-            self.assertIn(textwrap.indent(config, "    "), (ROOT / "README").read_text())
+            self.assertIn(textwrap.indent(config, "    "), (ROOT / "README.md").read_text())
             with tempfile.TemporaryDirectory() as empty:
                 self.assertEqual(policy["wake"], pace["settings"](empty)["wake"])
 
