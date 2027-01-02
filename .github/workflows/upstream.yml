@@ -1,0 +1,26 @@
+name: DevFlow upstream
+
+on:
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: devflow-upstream
+
+jobs:
+  update:
+    if: github.event.repository.fork && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Propose a release in this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/upstream.py

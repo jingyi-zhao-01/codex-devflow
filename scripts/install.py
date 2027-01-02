@@ -58,6 +58,9 @@ def preflight(names):
             print("PR routes:", policy["branches"] or "off")
             print("Delivery checks:", policy["delivery"] or "off")
             print("GitHub Issues:", issues)
+            if policy["follow_upstream"]:
+                print("Upstream PR discovery:", "on" if pace["matches"]("main", watch.get("branches", []))
+                      else "off (add main to watch.branches)")
             print("PR creation limits:", {k: v for k, v in policy["pull_requests"].items() if v is not None} or "off")
             print("PR watch:", watch, "Merge pacing:", policy["merge"])
             print("Wake on:", policy["wake"], "Review:", policy["review"])

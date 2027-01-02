@@ -92,6 +92,8 @@ def settings(cwd=None):
                 or ("video_artifact" in delivery and not text(delivery["video_artifact"]))
                 or not (jobs or delivery.get("video_artifact"))):
             raise ValueError("Expected named jobs with runner labels or video_artifact in [delivery]")
+    upstream = config.get("upstream", {})
+    defaults["follow_upstream"] = isinstance(upstream, dict) and upstream.get("enabled") is True
     defaults["delivery"] = delivery
     return defaults
 

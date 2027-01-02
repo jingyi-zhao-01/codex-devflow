@@ -17,6 +17,9 @@ With your permission, Codex can test a fix and push it to the PR
 branch. Project settings never grant permission to write or merge.
 Start with devflow.example.toml or see Project Configuration below.
 
+To maintain your own version, see Following Upstream in a Fork.
+DevFlow uses the MIT + NO CLAUDE License (MITNC-1.0). See LICENSE.
+
 Quick Start
 -----------
 
@@ -64,6 +67,49 @@ for event-driven checks. Run --doctor again to see the effective values.
 
 Without a project file, PR Pilot uses eager checks. PR creation limits,
 branch monitoring, issue monitoring and scheduled merges are off.
+
+Following Upstream in a Fork
+----------------------------
+
+Fork https://github.com/jingyi-zhao-01/codex-devflow and install from
+your own checkout. Keep your changes on your fork's main. For release
+notifications alone, select Watch, Custom, Releases on the upstream repo.
+
+To receive update PRs, enable Actions in your fork. Under Settings,
+Actions, General, Workflow permissions, allow GitHub Actions to create
+and approve pull requests. The workflow only creates PRs. Change the
+existing [upstream] section of .devflow.toml on your fork's main.
+
+    [upstream]
+    enabled = true
+    repository = "jingyi-zhao-01/codex-devflow"
+    channel = "stable"
+    strategy = "pull_request"
+
+Choose "nightly" for prereleases. Run DevFlow upstream from Actions
+on main to check immediately. Otherwise it checks daily at 09:23 UTC.
+Only the fork's parent or root repository can supply releases.
+
+The workflow proposes the latest published release on that channel
+in one PR against your fork's main. Review the diff and approve CI
+runs if GitHub prompts you. With upstream enabled locally, PR Pilot
+looks for the bot's update PR among the first 100 open PRs to main
+when branch monitoring starts and after a successful sync run.
+Keep main in watch.branches and start a Codex session in the fork.
+To subscribe manually, use the URL from the run log.
+
+    $pr-pilot:pr-watch Follow PR_URL and report any failing checks.
+
+Keep .github/upstream.sha in the update. It records which upstream
+changes you accepted even after a squash. Closing a PR skips that
+commit. After merging, pull main into your checkout and run ./install.
+Set enabled = false to stop future updates.
+
+On a conflict, the run reports the commit range and stops before
+pushing. A PR Pilot session watching main can report the failure.
+If GitHub blocks a change to workflow files, review it manually.
+For either case, apply the update on a topic branch, resolve conflicts,
+record the new upstream commit in .github/upstream.sha and open a PR.
 
 Essential Documentation
 -----------------------
@@ -184,6 +230,13 @@ working directory up to the Git root. Omitted settings use their defaults.
     enabled = true         # Scheduled merges require explicit permission.
     interval_seconds = 600 # Rolling ten-minute window when enabled.
     max_per_batch = 2      # Maximum merge attempts per window.
+
+    # DevFlow forks only. The GitHub Actions workflow reads this on main.
+    [upstream]
+    enabled = false  # Opt in after enabling Actions in the fork.
+    repository = "jingyi-zhao-01/codex-devflow"  # Parent or root of the fork.
+    channel = "stable"  # "stable" or "nightly"
+    strategy = "pull_request"  # Propose changes to the fork's main.
 
 Pacing Pull Requests
 --------------------
@@ -540,6 +593,18 @@ and 95th percentile. It excludes model inference and GitHub wait time.
   https://github.com/jingyi-zhao-01/codex-devflow/actions
 * Latest release measurements
   https://github.com/jingyi-zhao-01/codex-devflow/releases/latest/download/benchmark.json
+
+
+Project License
+===============
+
+DevFlow is source-available under the MIT + NO CLAUDE License
+(MITNC-1.0). Section 2 excludes Anthropic and the parties defined
+there. Independent users can fork, modify and redistribute DevFlow
+under the terms in LICENSE. Keep the notices and exclusion in copies
+and derivative works. Third-party components retain their own licenses.
+
+    https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE
 
 
 References

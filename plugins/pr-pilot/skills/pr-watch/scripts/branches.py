@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import subprocess as sp
@@ -37,15 +38,37 @@ def start(cwd, thread, source="branches"):
     return True
 
 
-def fetch(repo, branches):
+def fetch(repo, branches, upstream=False):
     # shortcut: query one page per poll. Paginate if runs can fall outside the latest 100.
-    cmd = ["gh", "run", "list", "-R", repo, "--limit", "100", "--json", FIELDS]
+    fields = FIELDS + ",workflowName" if upstream else FIELDS
+    cmd = ["gh", "run", "list", "-R", repo, "--limit", "100", "--json", fields]
     if len(branches) == 1 and "*" not in branches[0]:
         cmd += ["--branch", branches[0]]
     runs = json.loads(sp.check_output(cmd, timeout=30))
     if not isinstance(runs, list):
         raise ValueError("Expected a workflow run list")
     return runs
+
+
+def follow_upstream(cwd, repo, thread, runs, previous):
+    # Look once at startup and again after a successful sync, never on every poll.
+    latest = max(((r["databaseId"], r["attempt"]) for r in runs
+                  if r.get("workflowName") == "DevFlow upstream" and r.get("headBranch") == "main"
+                  and r.get("event") in ("schedule", "workflow_dispatch") and r.get("conclusion") == "success"),
+                 default=(0, 0))
+    if previous is not None and latest <= previous:
+        return previous
+    pulls = json.loads(sp.check_output(["gh", "api", f"repos/{repo}/pulls?base=main&state=open&per_page=100"],
+                                       timeout=10))
+    for pr in pulls:
+        if (pr["user"]["login"] == "github-actions[bot]" and pr["head"]["repo"]
+                and pr["head"]["repo"]["full_name"].lower() == repo.lower()
+                and re.fullmatch("devflow/upstream-[0-9a-f]{40}", pr["head"]["ref"])
+                and type(pr["number"]) is int and pr["number"] > 0):
+            listen = runpy.run_path(str(Path(__file__).with_name("async_pr.py")))["listen"]
+            listen(f"https://github.com/{repo}/pull/{pr['number']}", thread, cwd)
+            break
+    return latest
 
 
 def changes(runs, patterns, since, latest):
@@ -118,6 +141,7 @@ def watch(cwd, repo, thread, path, source="branches"):
     started = int(time.time())
     deadline = time.monotonic() + pace["settings"](cwd)["watch"]["timeout_hours"] * 3600
     latest, pending = {}, []
+    upstream = None
     sending = None
     with ThreadPoolExecutor(max_workers=1) as delivery:
         while time.monotonic() < deadline:
@@ -137,7 +161,11 @@ def watch(cwd, repo, thread, path, source="branches"):
                 if issues:
                     pending.extend(issue_changes(repo, numbers, started, latest))
                 else:
-                    pending.extend(changes(fetch(repo, patterns), patterns, started, latest))
+                    discover = policy["follow_upstream"] and pace["matches"]("main", patterns)
+                    runs = fetch(repo, patterns, discover)
+                    pending.extend(changes(runs, patterns, started, latest))
+                    if discover:
+                        upstream = follow_upstream(cwd, repo, thread, runs, upstream)
                 status = "watching"
             except (sp.SubprocessError, OSError, ValueError, LookupError, TypeError):
                 status = "unavailable"
